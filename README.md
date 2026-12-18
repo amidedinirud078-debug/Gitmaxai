@@ -60,3 +60,8 @@ The frontend expects the API at `NEXT_PUBLIC_API_BASE_URL` (default http://127.0
 
 ## License
 See [LICENSE](LICENSE).
+
+
+## Authentication foundation
+
+Phase 3 authentication and RBAC are implemented and CI-verified: session-bound access tokens, HttpOnly refresh-cookie rotation, session management, logout-all, production secret/origin validation, in-memory browser auth helper, and Super Admin role controls. See `docs/API.md` and `docs/SECURITY.md`.
