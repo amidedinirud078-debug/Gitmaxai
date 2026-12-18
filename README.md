@@ -28,6 +28,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Phase 4 PostgreSQL migration, legacy-schema adoption and RLS verification (additional domain tables are added with their later feature phases)
 - [ ] Configure real GitHub OAuth App credentials and complete Super Admin consent in the deployment environment
 - [x] Phase 6 source indexing and lexical search; 20 backend tests, PostgreSQL RLS/migration checks and frontend production build passed in CI
+- [x] Phase 7 knowledge foundation: Super Admin global publishing, private user/project knowledge, lexical retrieval, PostgreSQL RLS and chat context integration (CI verification pending)
 - [ ] Embeddings, semantic search, background indexing workers and per-user private-repository OAuth
 - [ ] Background workers, sandbox execution, pgvector RAG and full admin UI
 
