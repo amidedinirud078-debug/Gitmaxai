@@ -49,7 +49,7 @@ Provider fields:
 - `tasks`: optional task categories (`code`, `reasoning`, `general`).
 - `headers`: optional additional string headers.
 
-If `AI_PROVIDERS_JSON` is empty, the original `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` settings remain supported as a single-provider compatibility mode.
+If `AI_PROVIDERS_JSON` is empty, the original `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL` settings remain supported as a single-provider compatibility mode. For safety, this legacy entry is classified as `paid` and is not used unless `AI_ROUTING_ALLOW_PAID=true`; migrate it to an explicitly classified provider entry after confirming its pricing.
 
 ## Free-first and paid-provider safety
 
