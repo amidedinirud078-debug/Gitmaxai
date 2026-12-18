@@ -70,7 +70,7 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 revision = (await connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 )).scalar_one()
-                assert revision == "0001_initial_schema"
+                assert revision == "0002_github_integration"
                 indexes = (await connection.execute(
                     text("SELECT name FROM sqlite_master WHERE type='index'")
                 )).scalars().all()
