@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import AuthSession, User, Project, RepositorySubmission
 from ..schemas import RegisterIn, LoginIn, TokenOut, RefreshIn, UserOut, ProjectIn, ProjectOut
-from ..security import hash_password, verify_password, create_access_token
+from ..security import hash_password, verify_password, create_access_token, decode_access_token
 from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
 from ..services.github_inspector import inspect_public_repo
@@ -116,8 +116,6 @@ async def logout(
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
     db: AsyncSession = Depends(get_db),
 ):
-    claims = create_access_token  # Keep route dependencies explicit; token claims are decoded below.
-    from ..security import decode_access_token
     token_claims = decode_access_token(credentials.credentials)
     await db.execute(
         update(AuthSession)
