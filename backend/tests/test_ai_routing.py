@@ -15,7 +15,7 @@ def test_detect_task_routes_code_and_reasoning():
 
 
 def test_paid_provider_is_disabled_by_default(monkeypatch):
-    from backend.app.services import ai_provider
+    from app.services import ai_provider
 
     monkeypatch.setattr(ai_provider.settings, "ai_routing_allow_paid", False)
     router = OpenAICompatibleProvider([
