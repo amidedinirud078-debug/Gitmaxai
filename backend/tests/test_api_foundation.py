@@ -1,6 +1,9 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.models import User
 
 from app.database import Base, get_db
 from app.main import app
@@ -78,6 +81,45 @@ async def test_auth_project_isolation_and_admin_boundary():
 
             forbidden = await client.get("/api/v1/admin/overview", headers=first_headers)
             assert forbidden.status_code == 403
+
+            # Verify database-backed Super Admin permissions and role management.
+            async with session_factory() as db:
+                await db.execute(
+                    update(User).where(User.email == "first@example.com").values(role="super_admin")
+                )
+                await db.commit()
+            admin_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "first@example.com", "password": "correct-horse-123"},
+            )
+            assert admin_login.status_code == 200
+            admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+            admin_users = await client.get("/api/v1/admin/users", headers=admin_headers)
+            assert admin_users.status_code == 200
+            assert len(admin_users.json()) == 2
+
+            promoted = await client.patch(
+                "/api/v1/admin/users/2/role",
+                headers=admin_headers,
+                json={"role": "super_admin"},
+            )
+            assert promoted.status_code == 200
+            assert promoted.json()["role"] == "super_admin"
+
+            self_demotion = await client.patch(
+                "/api/v1/admin/users/1/role",
+                headers=admin_headers,
+                json={"role": "user"},
+            )
+            assert self_demotion.status_code == 409
+
+            demoted = await client.patch(
+                "/api/v1/admin/users/2/role",
+                headers=admin_headers,
+                json={"role": "user"},
+            )
+            assert demoted.status_code == 200
+            assert demoted.json()["role"] == "user"
 
             # Refresh tokens rotate once and cannot be replayed.
             old_refresh = second_login.json()["refresh_token"]
