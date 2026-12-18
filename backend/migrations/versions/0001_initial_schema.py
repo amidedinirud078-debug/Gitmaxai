@@ -80,6 +80,11 @@ def upgrade() -> None:
     _ensure_index("ix_repository_submissions_owner_created", "repository_submissions", ["owner_id", "created_at"])
 
     if op.get_bind().dialect.name == "postgresql":
+        user_checks = {item.get("name") for item in _inspector().get_check_constraints("users")}
+        if "ck_users_role" not in user_checks:
+            op.create_check_constraint(
+                "ck_users_role", "users", "role IN ('user', 'super_admin')"
+            )
         for table in ("projects", "repository_submissions"):
             op.execute(sa.text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
             op.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
@@ -92,22 +97,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if op.get_bind().dialect.name == "postgresql":
-        for table in ("projects", "repository_submissions"):
-            op.execute(sa.text(f"DROP POLICY IF EXISTS tenant_isolation ON {table}"))
-            op.execute(sa.text(f"ALTER TABLE {table} NO FORCE ROW LEVEL SECURITY"))
-            op.execute(sa.text(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY"))
-    op.drop_index("ix_repository_submissions_owner_created", table_name="repository_submissions")
-    op.drop_index("ix_repository_submissions_owner_id", table_name="repository_submissions")
-    op.drop_table("repository_submissions")
-    op.drop_index("ix_projects_owner_created", table_name="projects")
-    op.drop_index("ix_projects_owner_id", table_name="projects")
-    op.drop_table("projects")
-    op.drop_index("ix_auth_sessions_user_created", table_name="auth_sessions")
-    op.drop_index("ix_auth_sessions_refresh_expires_at", table_name="auth_sessions")
-    op.drop_index("ix_auth_sessions_expires_at", table_name="auth_sessions")
-    op.drop_index("ix_auth_sessions_refresh_token_hash", table_name="auth_sessions")
-    op.drop_index("ix_auth_sessions_user_id", table_name="auth_sessions")
-    op.drop_table("auth_sessions")
-    op.drop_index("ix_users_email", table_name="users")
-    op.drop_table("users")
+    # This baseline may have adopted live prototype tables. Dropping it could
+    # destroy user data, so rollback must be handled with an explicit backup
+    # and a reviewed data-preserving migration instead of an automatic drop.
+    raise RuntimeError(
+        "The initial schema migration is intentionally non-destructive; "
+        "restore a verified backup or create a reviewed forward migration."
+    )
