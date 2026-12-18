@@ -15,6 +15,7 @@ from app.models import AuthSession, GlobalRepository, GithubConnection, User
 from app.security import create_access_token
 from app.services.github_crypto import decrypt_token
 from app.services.github_inspector import inspect_public_repo
+from app.services.github_oauth import revoke_token
 from fastapi import HTTPException
 
 
@@ -216,3 +217,34 @@ async def test_public_repo_inspector_rejects_ambiguous_urls_before_network():
         with pytest.raises(HTTPException) as exc:
             await inspect_public_repo(url)
         assert exc.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_github_token_revocation_uses_oauth_app_grant_endpoint(monkeypatch):
+    monkeypatch.setattr(settings, "github_client_id", "oauth-client")
+    monkeypatch.setattr(settings, "github_client_secret", "oauth-secret")
+    captured = {}
+
+    class FakeResponse:
+        status_code = 204
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            captured["client_options"] = kwargs
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def request(self, method, url, **kwargs):
+            captured.update({"method": method, "url": url, **kwargs})
+            return FakeResponse()
+
+    monkeypatch.setattr("app.services.github_oauth.httpx.AsyncClient", FakeAsyncClient)
+    await revoke_token("access-token-to-revoke")
+    assert captured["method"] == "DELETE"
+    assert captured["url"] == "https://api.github.com/applications/oauth-client/grant"
+    assert captured["json"] == {"access_token": "access-token-to-revoke"}
+    assert captured["auth"] == ("oauth-client", "oauth-secret")
