@@ -118,3 +118,21 @@ def test_indexer_path_filter_excludes_secrets_and_generated_files():
     assert not indexer._safe_source_path("keys/id_rsa")
     assert not indexer._safe_source_path("assets/image.png")
     assert not indexer._safe_source_path("package-lock.json")
+
+
+
+def test_indexer_redacts_common_secret_material_before_chunking():
+    sample = (
+        'API_KEY = "very-sensitive-value"\n'
+        'ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF\n'
+        'AKIAABCDEFGHIJKLMNOP\n'
+        '-----BEGIN RSA PRIVATE KEY-----\nsecret-material\n-----END RSA PRIVATE KEY-----\n'
+    )
+    redacted = indexer._redact_sensitive_content(sample)
+    assert "very-sensitive-value" not in redacted
+    assert "ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF" not in redacted
+    assert "AKIAABCDEFGHIJKLMNOP" not in redacted
+    assert "secret-material" not in redacted
+    assert "[REDACTED" in redacted
+    assert not indexer._safe_source_path("secrets/settings.json")
+    assert not indexer._safe_source_path("private/config.yaml")
