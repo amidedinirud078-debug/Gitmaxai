@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = ""
     refresh_cookie_name: str = "opbrain_refresh"
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_redirect_uri: str = ""
+    github_token_encryption_key: str = ""
+    github_expected_login: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
 
     @model_validator(mode="after")
