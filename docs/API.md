@@ -20,9 +20,12 @@ The refresh token is never returned in JSON and must not be stored in browser lo
 - DELETE /projects/{id} — delete only an owned project.
 - POST /repositories/analyze — inspect and save metadata for a public GitHub repository only.
 - GET /repositories — list only the caller's own repository submissions.
+- POST /repositories/{submission_id}/index — scan and index supported text files from an owned public repository submission.
+- GET /repositories/{submission_id}/index — retrieve the caller's own index metadata and indexed file list.
+- GET /repositories/{submission_id}/search?q=term — lexical keyword search across the caller's own indexed source chunks (up to 20 matches).
 - POST /chat — send prompt to configured compatible provider.
 
-Normal users cannot use the platform's primary GitHub credential, access the Super Admin global repository catalog, or fetch private repositories by URL alone. A public repository submission is scoped to the user who submitted it.
+Normal users cannot use the platform's primary GitHub credential, access the Super Admin global repository catalog, or fetch private repositories by URL alone. A public repository submission and its index/files/chunks are scoped to the user who submitted it. Indexing is bounded and synchronous in this phase; it does not execute repository code or generate embeddings.
 
 ## Super Admin GitHub integration
 - GET /admin/github/connect — begin GitHub OAuth; returns an authorization URL and sets a short-lived HttpOnly state cookie.
