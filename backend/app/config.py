@@ -1,4 +1,6 @@
 from functools import lru_cache
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -6,17 +8,33 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_secret_key: str = "development-only-change-me-please-32-chars"
     database_url: str = "sqlite+aiosqlite:///./opbrain.db"
-    access_token_expire_minutes: int = 30
-    refresh_token_expire_days: int = 30
+    access_token_expire_minutes: int = Field(default=30, ge=5, le=120)
+    refresh_token_expire_days: int = Field(default=30, ge=1, le=90)
     cors_origins: str = "http://localhost:3000"
     ai_base_url: str = ""
     ai_api_key: str = ""
     ai_model: str = ""
+    refresh_cookie_name: str = "opbrain_refresh"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
+
+    @model_validator(mode="after")
+    def validate_security_settings(self):
+        if self.app_env.lower() in {"production", "prod"}:
+            if len(self.app_secret_key) < 32:
+                raise ValueError("APP_SECRET_KEY must be at least 32 characters in production")
+            if self.app_secret_key == "development-only-change-me-please-32-chars":
+                raise ValueError("APP_SECRET_KEY must be replaced before production")
+            if not self.cors_origins.strip():
+                raise ValueError("CORS_ORIGINS must contain the trusted frontend origin in production")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [v.strip() for v in self.cors_origins.split(",") if v.strip()]
+        return [v.strip().rstrip("/") for v in self.cors_origins.split(",") if v.strip()]
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.app_env.lower() in {"production", "prod"}
 
 
 @lru_cache
