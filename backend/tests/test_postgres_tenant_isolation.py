@@ -49,10 +49,26 @@ async def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
                      "VALUES (:owner, 'tenant-a-private', '', now()) RETURNING id"),
                 {"owner": user_a},
             )).scalar_one()
-            await connection.execute(
+            submission_id = (await connection.execute(
                 text("INSERT INTO repository_submissions (owner_id, url, status, summary, created_at) "
-                     "VALUES (:owner, 'https://github.com/example/private-a', 'submitted', '', now())"),
+                     "VALUES (:owner, 'https://github.com/example/private-a', 'submitted', '', now()) RETURNING id"),
                 {"owner": user_a},
+            )).scalar_one()
+            index_id = (await connection.execute(
+                text("INSERT INTO repository_indexes "
+                     "(owner_id, submission_id, commit_sha, default_branch, status, file_count, chunk_count, total_bytes, created_at, updated_at) "
+                     "VALUES (:owner, :submission, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'main', 'indexed', 1, 1, 10, now(), now()) RETURNING id"),
+                {"owner": user_a, "submission": submission_id},
+            )).scalar_one()
+            file_id = (await connection.execute(
+                text("INSERT INTO repository_files (index_id, owner_id, path, language, size, sha, chunk_count) "
+                     "VALUES (:index_id, :owner, 'src/main.py', 'Python', 10, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 1) RETURNING id"),
+                {"index_id": index_id, "owner": user_a},
+            )).scalar_one()
+            await connection.execute(
+                text("INSERT INTO repository_chunks (index_id, file_id, owner_id, chunk_index, content) "
+                     "VALUES (:index_id, :file_id, :owner, 0, 'private source text')"),
+                {"index_id": index_id, "file_id": file_id, "owner": user_a},
             )
 
         async with engine.begin() as connection:
@@ -68,6 +84,11 @@ async def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
                 text("SELECT id FROM repository_submissions WHERE owner_id = :owner"),
                 {"owner": user_a},
             )).all() == []
+            for table in ("repository_indexes", "repository_files", "repository_chunks"):
+                assert (await connection.execute(
+                    text(f"SELECT id FROM {table} WHERE owner_id = :owner"),
+                    {"owner": user_a},
+                )).all() == []
             assert (await connection.execute(
                 text("UPDATE projects SET name = 'tampered' WHERE id = :project_id RETURNING id"),
                 {"project_id": project_id},
