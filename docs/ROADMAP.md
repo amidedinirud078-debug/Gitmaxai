@@ -6,7 +6,7 @@
 | 2 | Project foundation | Complete — backend integration tests and frontend production build passed in GitHub Actions |
 | 3 | Authentication and RBAC | Complete — session-bound access tokens, HttpOnly refresh-cookie rotation, session listing/revocation, logout-all, production secret/origin validation, browser auth client, Super Admin role controls and CI tests passed |
 | 4 | Database and tenant isolation | Complete — Alembic migration/adoption, PostgreSQL async driver, transaction-local tenant context, PostgreSQL RLS for projects/repository submissions, least-privilege DB role and cross-tenant read/write tests passed in CI |
-| 5 | GitHub integration | Public metadata inspector only; admin OAuth pending |
+| 5 | GitHub integration | In progress — Super Admin OAuth, encrypted primary credential, single-use state, global repository catalog and user-scoped public repository submissions implemented; CI verification pending |
 | 6 | Repository intelligence | Pending |
 | 7 | Global/user/session knowledge | Pending |
 | 8 | AI routing | Single OpenAI-compatible adapter; routing/fallback pending |
