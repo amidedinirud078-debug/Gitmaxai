@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,8 +25,13 @@ class Settings(BaseSettings):
                 raise ValueError("APP_SECRET_KEY must be at least 32 characters in production")
             if self.app_secret_key == "development-only-change-me-please-32-chars":
                 raise ValueError("APP_SECRET_KEY must be replaced before production")
-            if not self.cors_origins.strip():
+            origins = self.cors_origin_list
+            if not origins:
                 raise ValueError("CORS_ORIGINS must contain the trusted frontend origin in production")
+            for origin in origins:
+                parsed = urlparse(origin)
+                if parsed.scheme != "https" or not parsed.netloc or parsed.hostname in {"localhost", "127.0.0.1"}:
+                    raise ValueError("Production CORS origins must be valid HTTPS origins")
         return self
 
     @property
