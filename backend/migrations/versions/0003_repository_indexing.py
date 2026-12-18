@@ -33,7 +33,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("index_id", sa.Integer(), sa.ForeignKey("repository_indexes.id", ondelete="CASCADE"), nullable=False),
         sa.Column("owner_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("path", sa.String(length=1024), nullable=False),
+        sa.Column("path", sa.String(length=500), nullable=False),
         sa.Column("language", sa.String(length=50), nullable=True),
         sa.Column("size", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("sha", sa.String(length=40), nullable=False),
