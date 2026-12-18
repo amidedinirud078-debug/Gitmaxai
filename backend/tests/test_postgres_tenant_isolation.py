@@ -112,6 +112,36 @@ async def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
                 )
             await transaction.rollback()
 
+        # RLS also rejects cross-tenant inserts into every repository-index table.
+        forbidden_inserts = [
+            (
+                "INSERT INTO repository_indexes "
+                "(owner_id, submission_id, commit_sha, default_branch, status, file_count, chunk_count, total_bytes, created_at, updated_at) "
+                "VALUES (:owner, :submission, 'cccccccccccccccccccccccccccccccccccccccc', 'main', 'indexed', 1, 1, 10, now(), now())",
+                {"owner": user_a, "submission": submission_id},
+            ),
+            (
+                "INSERT INTO repository_files (index_id, owner_id, path, language, size, sha, chunk_count) "
+                "VALUES (:index_id, :owner, 'cross-tenant.py', 'Python', 10, 'dddddddddddddddddddddddddddddddddddddddd', 1)",
+                {"index_id": index_id, "owner": user_a},
+            ),
+            (
+                "INSERT INTO repository_chunks (index_id, file_id, owner_id, chunk_index, content) "
+                "VALUES (:index_id, :file_id, :owner, 1, 'forbidden source text')",
+                {"index_id": index_id, "file_id": file_id, "owner": user_a},
+            ),
+        ]
+        for statement, params in forbidden_inserts:
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                await connection.execute(
+                    text("SELECT set_config('app.current_user_id', :tenant, true)"),
+                    {"tenant": str(user_b)},
+                )
+                with pytest.raises(DBAPIError):
+                    await connection.execute(text(statement), params)
+                await transaction.rollback()
+
         # Exercise the real FastAPI dependency: a validated session installs the
         # transaction-local tenant ID before project queries reach PostgreSQL.
         now = datetime.now(timezone.utc)
