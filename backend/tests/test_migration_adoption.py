@@ -70,7 +70,7 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 revision = (await connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 )).scalar_one()
-                assert revision == "0002_github_integration"
+                assert revision == "0003_repository_indexing"
                 indexes = (await connection.execute(
                     text("SELECT name FROM sqlite_master WHERE type='index'")
                 )).scalars().all()
@@ -82,6 +82,9 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 assert "github_connections" in tables
                 assert "github_oauth_states" in tables
                 assert "global_repositories" in tables
+                assert "repository_indexes" in tables
+                assert "repository_files" in tables
+                assert "repository_chunks" in tables
         finally:
             await verify_engine.dispose()
     finally:
