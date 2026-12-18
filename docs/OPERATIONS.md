@@ -9,7 +9,7 @@ From the backend directory, after installing requirements:
 alembic upgrade head
 alembic current
 ```
-SQLite is the default local database. The migration also adopts the earlier prototype tables if they already exist.
+SQLite is the default local database. The migration also adopts the earlier prototype tables if they already exist. This baseline intentionally refuses automatic downgrade because it may have adopted existing user data; use a verified backup and a reviewed forward migration for schema rollback.
 
 ## PostgreSQL
 Set DATABASE_URL to an async PostgreSQL URL, for example:
