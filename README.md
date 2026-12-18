@@ -9,15 +9,19 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Initial repository scaffold and architecture documentation
 - [x] Next.js App Router frontend foundation and API health check UI
 - [x] FastAPI API foundation and health endpoint
-- [x] SQLAlchemy models with local development schema initialization (migrations pending)
-- [x] Argon2 password hashing, signed short-lived JWT and role dependency
-- [x] User-owned project CRUD routes with owner filtering
+- [x] SQLAlchemy models for users, sessions, projects and repository submissions
+- [x] Argon2 password hashing, session-bound JWTs, rotating HttpOnly refresh cookies and logout/revocation
+- [x] Super Admin role management with privilege-boundary checks
+- [x] User-owned project routes with application owner filtering
+- [x] Alembic migration foundation and async PostgreSQL driver
+- [x] PostgreSQL RLS policies for projects and repository submissions
+- [x] Transaction-local tenant context installed after session validation
 - [x] Public GitHub repository metadata inspector; private URL access rejected
 - [x] Optional server-side OpenAI-compatible provider adapter
 - [x] Agent planning interface (does not execute generated code)
-- [x] Unit and API integration tests for registration, login, authenticated profile, project ownership isolation and admin boundary\n- [x] GitHub Actions checks for backend compilation/tests and frontend production build
-- [ ] Production OAuth, session revocation/refresh, background workers, sandbox execution, pgvector RAG, full admin UI
-- [ ] PostgreSQL migrations/RLS, integration tests and production deployment
+- [x] Backend integration tests and frontend production build in GitHub Actions
+- [ ] Full Phase 4 PostgreSQL migration/RLS verification and additional tenant tables
+- [ ] Production OAuth, background workers, sandbox execution, pgvector RAG and full admin UI
 
 See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), and [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md).
 
@@ -30,9 +34,12 @@ python -m venv .venv
 # Activate the virtual environment, then:
 pip install -r requirements.txt
 cp .env.example .env
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 API health: http://127.0.0.1:8000/api/v1/system/health
+
+SQLite is used by default for local development. For PostgreSQL, configure DATABASE_URL with a postgresql+asyncpg URL and apply migrations before starting the API. The API no longer creates or changes database tables at startup.
 
 ### Frontend
 ```bash
@@ -42,18 +49,20 @@ cp .env.example .env.local
 npm run dev
 ```
 
-The frontend expects the API at `NEXT_PUBLIC_API_BASE_URL` (default http://127.0.0.1:8000).
+The frontend expects the API at NEXT_PUBLIC_API_BASE_URL (default http://127.0.0.1:8000).
 
 ## Architecture
 - `frontend/`: Next.js + TypeScript + Tailwind user interface.
 - `backend/`: FastAPI modular API, auth, tenant-aware data access, AI and agent services.
+- `backend/migrations/`: versioned Alembic schema migrations.
 - `infra/cloudflare/`: deployment configuration guidance for supported frontend/edge workloads.
 - `docs/`: architecture, security, operations and roadmap.
 - `scripts/`: local validation helpers.
 
 ## Important security notes
-- Configure a long random `APP_SECRET_KEY` before any non-local deployment.
-- Bootstrap the first administrator out-of-band using the documented script and private environment variables.
+- Configure a long random APP_SECRET_KEY before any non-local deployment.
+- Bootstrap the first administrator out-of-band using the documented script and private environment variables, after applying migrations.
+- Use a dedicated non-superuser PostgreSQL runtime role without BYPASSRLS; never run the public API as the migration owner or database superuser.
 - Normal users cannot connect the platform primary GitHub account or promote global knowledge.
 - Repository URLs are untrusted input. Private repositories are never fetched using a URL alone.
 - Arbitrary repository code is not executed by the API server. The execution sandbox remains disabled until a separately isolated runner is configured.
@@ -61,7 +70,5 @@ The frontend expects the API at `NEXT_PUBLIC_API_BASE_URL` (default http://127.0
 ## License
 See [LICENSE](LICENSE).
 
-
 ## Authentication foundation
-
-Phase 3 authentication and RBAC are implemented and CI-verified: session-bound access tokens, HttpOnly refresh-cookie rotation, session management, logout-all, production secret/origin validation, in-memory browser auth helper, and Super Admin role controls. See `docs/API.md` and `docs/SECURITY.md`.
+Phase 3 authentication and RBAC are implemented and CI-verified. See `docs/API.md` and `docs/SECURITY.md`.
