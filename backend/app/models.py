@@ -96,3 +96,57 @@ class GlobalRepository(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     added_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RepositoryIndex(Base):
+    __tablename__ = "repository_indexes"
+    __table_args__ = (
+        Index("ix_repository_indexes_owner_created", "owner_id", "created_at"),
+        CheckConstraint("status IN ('indexed', 'failed')", name="ck_repository_indexes_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    submission_id: Mapped[int] = mapped_column(
+        ForeignKey("repository_submissions.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    commit_sha: Mapped[str] = mapped_column(String(40))
+    default_branch: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="indexed")
+    file_count: Mapped[int] = mapped_column(default=0)
+    chunk_count: Mapped[int] = mapped_column(default=0)
+    total_bytes: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RepositoryFile(Base):
+    __tablename__ = "repository_files"
+    __table_args__ = (
+        Index("ix_repository_files_index_path", "index_id", "path", unique=True),
+        Index("ix_repository_files_owner_index", "owner_id", "index_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    index_id: Mapped[int] = mapped_column(ForeignKey("repository_indexes.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    path: Mapped[str] = mapped_column(String(1024))
+    language: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    size: Mapped[int] = mapped_column(default=0)
+    sha: Mapped[str] = mapped_column(String(40))
+    chunk_count: Mapped[int] = mapped_column(default=0)
+
+
+class RepositoryChunk(Base):
+    __tablename__ = "repository_chunks"
+    __table_args__ = (
+        Index("ix_repository_chunks_owner_index", "owner_id", "index_id"),
+        Index("ix_repository_chunks_file_order", "file_id", "chunk_index", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    index_id: Mapped[int] = mapped_column(ForeignKey("repository_indexes.id", ondelete="CASCADE"), index=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("repository_files.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    chunk_index: Mapped[int] = mapped_column(default=0)
+    content: Mapped[str] = mapped_column(Text)
