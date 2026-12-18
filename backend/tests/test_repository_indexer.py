@@ -1,4 +1,5 @@
-import base64
+import io
+import zipfile
 
 import httpx
 import pytest
@@ -11,10 +12,16 @@ from app.services import repository_indexer as indexer
 async def test_indexer_reads_supported_text_and_skips_secret_binary_and_vendor_files(monkeypatch):
     app_py = "from fastapi import FastAPI\napp = FastAPI()\n"
     readme = "# Demo\nA small public project.\n"
-    blobs = {
-        "a" * 40: app_py.encode(),
-        "b" * 40: readme.encode(),
-    }
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("demo-main/src/app.py", app_py)
+        archive.writestr("demo-main/README.md", readme)
+        archive.writestr("demo-main/.env", "SECRET=do-not-index")
+        archive.writestr("demo-main/node_modules/lib.js", "ignored vendor source")
+        archive.writestr("demo-main/logo.png", b"\x89PNG\r\n")
+        archive.writestr("demo-main/keys/id_rsa", "private key material")
+        archive.writestr("demo-main/package-lock.json", "{}")
+    archive_bytes = archive_buffer.getvalue()
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -26,33 +33,9 @@ async def test_indexer_reads_supported_text_and_skips_secret_binary_and_vendor_f
                 "default_branch": "main",
             })
         if path == "/repos/example/demo/commits/main":
-            return httpx.Response(200, json={
-                "sha": "c" * 40,
-                "commit": {"tree": {"sha": "d" * 40}},
-            })
-        if path == f"/repos/example/demo/git/trees/{'d' * 40}":
-            return httpx.Response(200, json={
-                "truncated": False,
-                "tree": [
-                    {"path": "src/app.py", "type": "blob", "mode": "100644", "size": len(app_py), "sha": "a" * 40},
-                    {"path": "README.md", "type": "blob", "mode": "100644", "size": len(readme), "sha": "b" * 40},
-                    {"path": ".env", "type": "blob", "mode": "100644", "size": 20, "sha": "e" * 40},
-                    {"path": "node_modules/lib.js", "type": "blob", "mode": "100644", "size": 20, "sha": "f" * 40},
-                    {"path": "logo.png", "type": "blob", "mode": "100644", "size": 20, "sha": "1" * 40},
-                    {"path": "id_rsa", "type": "blob", "mode": "100644", "size": 20, "sha": "2" * 40},
-                    {"path": "package-lock.json", "type": "blob", "mode": "100644", "size": 20, "sha": "3" * 40},
-                ],
-            })
-        if path.endswith("/git/blobs/" + "a" * 40):
-            return httpx.Response(200, json={
-                "encoding": "base64",
-                "content": base64.b64encode(blobs["a" * 40]).decode(),
-            })
-        if path.endswith("/git/blobs/" + "b" * 40):
-            return httpx.Response(200, json={
-                "encoding": "base64",
-                "content": base64.b64encode(blobs["b" * 40]).decode(),
-            })
+            return httpx.Response(200, json={"sha": "c" * 40})
+        if path == "/example/demo/zip/refs/heads/main":
+            return httpx.Response(200, content=archive_bytes)
         return httpx.Response(404)
 
     original_client = httpx.AsyncClient
@@ -118,18 +101,21 @@ def test_indexer_path_filter_excludes_secrets_and_generated_files():
     assert not indexer._safe_source_path("keys/id_rsa")
     assert not indexer._safe_source_path("assets/image.png")
     assert not indexer._safe_source_path("package-lock.json")
-
+    assert not indexer._safe_source_path("../outside.py")
+    assert not indexer._safe_source_path("x" * 501 + ".py")
 
 
 def test_indexer_redacts_common_secret_material_before_chunking():
     sample = (
         'API_KEY = "very-sensitive-value"\n'
+        '{"api_key": "json-sensitive-value"}\n'
         'ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF\n'
         'AKIAABCDEFGHIJKLMNOP\n'
         '-----BEGIN RSA PRIVATE KEY-----\nsecret-material\n-----END RSA PRIVATE KEY-----\n'
     )
     redacted = indexer._redact_sensitive_content(sample)
     assert "very-sensitive-value" not in redacted
+    assert "json-sensitive-value" not in redacted
     assert "ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCDEF" not in redacted
     assert "AKIAABCDEFGHIJKLMNOP" not in redacted
     assert "secret-material" not in redacted
