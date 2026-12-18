@@ -16,12 +16,16 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Alembic migration foundation and async PostgreSQL driver
 - [x] PostgreSQL RLS policies for projects and repository submissions
 - [x] Transaction-local tenant context installed after session validation
-- [x] Public GitHub repository metadata inspector; private URL access rejected
+- [x] Public GitHub repository metadata inspector with strict canonical URL validation; private URL access rejected
+- [x] Super Admin-only GitHub OAuth flow with single-use state and encrypted primary token storage
+- [x] Super Admin global repository catalog for public/private repositories, with upstream token revocation on disconnect
+- [x] Per-user public repository submissions and owner-scoped submission history
 - [x] Optional server-side OpenAI-compatible provider adapter
 - [x] Agent planning interface (does not execute generated code)
 - [x] Backend integration tests and frontend production build in GitHub Actions
 - [x] Phase 4 PostgreSQL migration, legacy-schema adoption and RLS verification (additional domain tables are added with their later feature phases)
-- [ ] Production OAuth, background workers, sandbox execution, pgvector RAG and full admin UI
+- [ ] Configure real GitHub OAuth App credentials and complete Super Admin consent in the deployment environment
+- [ ] Background workers, sandbox execution, pgvector RAG and full admin UI
 
 See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), and [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md).
 
@@ -63,7 +67,7 @@ The frontend expects the API at NEXT_PUBLIC_API_BASE_URL (default http://127.0.0
 - Configure a long random APP_SECRET_KEY before any non-local deployment.
 - Bootstrap the first administrator out-of-band using the documented script and private environment variables, after applying migrations.
 - Use a dedicated non-superuser PostgreSQL runtime role without BYPASSRLS; never run the public API as the migration owner or database superuser.
-- Normal users cannot connect the platform primary GitHub account or promote global knowledge.
+- Only Super Admins can connect the platform primary GitHub account or manage the global repository catalog; normal users have isolated public-repository submissions.
 - Repository URLs are untrusted input. Private repositories are never fetched using a URL alone.
 - Arbitrary repository code is not executed by the API server. The execution sandbox remains disabled until a separately isolated runner is configured.
 
