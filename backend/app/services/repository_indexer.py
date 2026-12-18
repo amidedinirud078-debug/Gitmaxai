@@ -1,6 +1,6 @@
 import base64
 import re
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import HTTPException
@@ -136,9 +136,18 @@ async def index_public_repository(raw_url: str) -> dict:
         if metadata.get("private"):
             raise HTTPException(403, "Private repositories are not eligible for user workspace indexing")
         branch = metadata.get("default_branch") or "main"
+        commit = await _github_get(
+            client,
+            f"{GITHUB_API}/repos/{owner}/{repository}/commits/{quote(branch, safe='')}",
+            None,
+        )
+        commit_sha = commit.get("sha")
+        tree_sha = (commit.get("commit") or {}).get("tree", {}).get("sha")
+        if not commit_sha or not tree_sha:
+            raise HTTPException(502, "GitHub did not return a valid repository commit")
         tree = await _github_get(
             client,
-            f"{GITHUB_API}/repos/{owner}/{repository}/git/trees/{branch}?recursive=1",
+            f"{GITHUB_API}/repos/{owner}/{repository}/git/trees/{tree_sha}?recursive=1",
             None,
         )
         entries = tree.get("tree", [])
@@ -198,7 +207,7 @@ async def index_public_repository(raw_url: str) -> dict:
         "full_name": metadata["full_name"],
         "html_url": metadata["html_url"],
         "default_branch": branch,
-        "commit_sha": tree.get("sha", ""),
+        "commit_sha": commit_sha,
         "files": indexed_files,
         "file_count": len(indexed_files),
         "chunk_count": total_chunks,
