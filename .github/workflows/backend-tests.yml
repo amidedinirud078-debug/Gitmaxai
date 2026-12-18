@@ -25,7 +25,7 @@ jobs:
       run:
         working-directory: backend
     env:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/opbrain_test
+      DATABASE_URL: postgresql+asyncpg://opbrain_app:opbrain_app_test_password@localhost:5432/opbrain_test
       OPBRAIN_TEST_POSTGRES_URL: postgresql+asyncpg://opbrain_app:opbrain_app_test_password@localhost:5432/opbrain_test
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +37,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Apply database migrations
         run: alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/opbrain_test
       - name: Prepare least-privilege application database role
         run: |
           PGPASSWORD=postgres psql "postgresql://postgres@localhost:5432/opbrain_test" -v ON_ERROR_STOP=1 -c "CREATE ROLE opbrain_app LOGIN PASSWORD 'opbrain_app_test_password' NOSUPERUSER NOBYPASSRLS"
