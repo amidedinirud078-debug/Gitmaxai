@@ -101,7 +101,8 @@ async def revoke_token(access_token: str) -> None:
     if not settings.github_client_id or not settings.github_client_secret:
         raise HTTPException(503, "GitHub OAuth client credentials are required to revoke the token")
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
-        response = await client.delete(
+        response = await client.request(
+            "DELETE",
             f"https://api.github.com/applications/{settings.github_client_id}/grant",
             auth=(settings.github_client_id, settings.github_client_secret),
             json={"access_token": access_token},
