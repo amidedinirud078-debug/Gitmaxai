@@ -14,12 +14,28 @@ Base path: /api/v1
 
 The refresh token is never returned in JSON and must not be stored in browser localStorage/sessionStorage. Browser clients should keep the access token in memory, send it in the Authorization header, and call refresh with credentials included. Cookie-backed auth requests must originate from an allowed CORS origin.
 
-## Workspace and administration
+## User workspace
 - POST /projects — create an owned project.
 - GET /projects — list only the caller's projects.
 - DELETE /projects/{id} — delete only an owned project.
-- POST /repositories/analyze — inspect metadata for a public GitHub repository.
+- POST /repositories/analyze — inspect and save metadata for a public GitHub repository only.
+- GET /repositories — list only the caller's own repository submissions.
 - POST /chat — send prompt to configured compatible provider.
+
+Normal users cannot use the platform's primary GitHub credential, access the Super Admin global repository catalog, or fetch private repositories by URL alone. A public repository submission is scoped to the user who submitted it.
+
+## Super Admin GitHub integration
+- GET /admin/github/connect — begin GitHub OAuth; returns an authorization URL and sets a short-lived HttpOnly state cookie.
+- GET /admin/github/callback — validate the single-use OAuth state, exchange the code, verify the GitHub account and store the encrypted token.
+- GET /admin/github/connection — return connection status, GitHub login and scopes; never returns the token.
+- DELETE /admin/github/connection — disconnect and delete the primary credential.
+- GET /admin/github/repositories — list the global repository catalog.
+- POST /admin/github/repositories — add a repository visible to the connected GitHub account, including private repositories.
+- DELETE /admin/github/repositories/{id} — remove a repository from the global catalog.
+
+All /admin/github endpoints are Super Admin-only except the OAuth callback, which requires a matching short-lived state cookie and unconsumed database state created by an authenticated Super Admin initiation. The primary GitHub token is encrypted at rest and is never returned by an API response.
+
+## Administration
 - GET /admin/users — Super Admin only.
 - PATCH /admin/users/{user_id}/role — Super Admin only.
 - GET /admin/overview — Super Admin only.
