@@ -62,6 +62,8 @@ def chunk_text(content: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_
 
 
 def _safe_source_path(path: str) -> bool:
+    if len(path) > 500:
+        return False
     normalized = path.replace("\\", "/")
     parts = normalized.split("/")
     if any(part.lower() in _SKIP_DIRS for part in parts):
