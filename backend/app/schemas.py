@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
@@ -18,6 +19,10 @@ class TokenOut(BaseModel):
 
 class RefreshIn(BaseModel):
     refresh_token: str = Field(min_length=32, max_length=256)
+
+
+class RoleUpdateIn(BaseModel):
+    role: Literal["user", "super_admin"]
 
 
 class UserOut(BaseModel):
