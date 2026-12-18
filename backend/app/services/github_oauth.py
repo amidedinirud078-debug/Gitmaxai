@@ -92,3 +92,17 @@ async def get_repository(full_name: str, access_token: str) -> dict:
     if data.get("full_name", "").lower() != full_name.lower():
         raise HTTPException(502, "GitHub returned a different repository")
     return data
+
+
+async def revoke_token(access_token: str) -> None:
+    if not settings.github_client_id or not settings.github_client_secret:
+        raise HTTPException(503, "GitHub OAuth client credentials are required to revoke the token")
+    async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+        response = await client.delete(
+            f"https://api.github.com/applications/{settings.github_client_id}/grant",
+            auth=(settings.github_client_id, settings.github_client_secret),
+            json={"access_token": access_token},
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "OPBRAIN-AI"},
+        )
+    if response.status_code not in (204, 404):
+        raise HTTPException(502, "GitHub token revocation failed; local connection was retained")
