@@ -55,8 +55,10 @@ async def test_indexer_reads_supported_text_and_skips_secret_binary_and_vendor_f
             })
         return httpx.Response(404)
 
+    original_client = httpx.AsyncClient
+
     def fake_client(**kwargs):
-        return httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)
+        return original_client(transport=httpx.MockTransport(handler), **kwargs)
 
     monkeypatch.setattr(indexer.httpx, "AsyncClient", fake_client)
     result = await indexer.index_public_repository("https://github.com/example/demo")
@@ -79,10 +81,11 @@ async def test_indexer_rejects_private_and_noncanonical_repository_urls(monkeypa
             "default_branch": "main",
         })
 
+    original_client = httpx.AsyncClient
     monkeypatch.setattr(
         indexer.httpx,
         "AsyncClient",
-        lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs),
+        lambda **kwargs: original_client(transport=httpx.MockTransport(handler), **kwargs),
     )
     with pytest.raises(HTTPException) as private_error:
         await indexer.index_public_repository("https://github.com/example/private")
