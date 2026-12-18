@@ -1,7 +1,10 @@
+from datetime import datetime, timezone
+
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from .database import get_db
 from .models import AuthSession, User
 from .security import decode_access_token
@@ -31,7 +34,7 @@ async def current_user(
             User.id == user_id,
             AuthSession.id == session_id,
             AuthSession.revoked_at.is_(None),
-            AuthSession.expires_at > __import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            AuthSession.expires_at > datetime.now(timezone.utc),
         )
     )
     user = result.scalar_one_or_none()
