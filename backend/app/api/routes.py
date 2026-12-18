@@ -3,20 +3,21 @@ import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Cookie
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Cookie, Query
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
-from ..models import AuthSession, User, Project, RepositorySubmission, GithubConnection, GithubOAuthState, GlobalRepository
-from ..schemas import RegisterIn, LoginIn, TokenOut, RoleUpdateIn, UserOut, SessionOut, ProjectIn, ProjectOut, RepositoryAnalyzeIn, RepositorySubmissionOut, GitHubOAuthStartOut, GitHubConnectionOut, GlobalRepositoryIn, GlobalRepositoryOut
+from ..models import AuthSession, User, Project, RepositorySubmission, GithubConnection, GithubOAuthState, GlobalRepository, RepositoryIndex, RepositoryFile, RepositoryChunk
+from ..schemas import RegisterIn, LoginIn, TokenOut, RoleUpdateIn, UserOut, SessionOut, ProjectIn, ProjectOut, RepositoryAnalyzeIn, RepositorySubmissionOut, GitHubOAuthStartOut, GitHubConnectionOut, GlobalRepositoryIn, GlobalRepositoryOut, RepositoryIndexDetailOut, RepositoryIndexOut, RepositoryFileOut, RepositorySearchResultOut
 from ..security import hash_password, verify_password, create_access_token, decode_access_token
 from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
 from ..services.github_inspector import inspect_public_repo
 from ..services.github_oauth import new_oauth_state, authorization_url, exchange_code, github_user, get_repository, revoke_token
 from ..services.github_crypto import encrypt_token, decrypt_token
+from ..services.repository_indexer import index_public_repository
 from ..services.ai_provider import get_ai_provider
 
 api_router = APIRouter()
@@ -302,6 +303,176 @@ async def list_repository_submissions(
         .order_by(RepositorySubmission.created_at.desc())
     )
     return list(result.scalars().all())
+
+
+@api_router.post(
+    "/repositories/{submission_id}/index",
+    response_model=RepositoryIndexDetailOut,
+)
+async def index_repository_submission(
+    submission_id: int,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    submission_result = await db.execute(
+        select(RepositorySubmission).where(
+            RepositorySubmission.id == submission_id,
+            RepositorySubmission.owner_id == user.id,
+        )
+    )
+    submission = submission_result.scalar_one_or_none()
+    if submission is None:
+        raise HTTPException(404, "Repository submission not found")
+
+    indexed = await index_public_repository(submission.url)
+    existing_result = await db.execute(
+        select(RepositoryIndex).where(
+            RepositoryIndex.submission_id == submission.id,
+            RepositoryIndex.owner_id == user.id,
+        )
+    )
+    existing = existing_result.scalar_one_or_none()
+    if existing is not None:
+        await db.execute(delete(RepositoryChunk).where(
+            RepositoryChunk.index_id == existing.id,
+            RepositoryChunk.owner_id == user.id,
+        ))
+        await db.execute(delete(RepositoryFile).where(
+            RepositoryFile.index_id == existing.id,
+            RepositoryFile.owner_id == user.id,
+        ))
+        await db.delete(existing)
+        await db.flush()
+
+    now = datetime.now(timezone.utc)
+    index_record = RepositoryIndex(
+        owner_id=user.id,
+        submission_id=submission.id,
+        commit_sha=indexed["commit_sha"],
+        default_branch=indexed["default_branch"],
+        status="indexed",
+        file_count=indexed["file_count"],
+        chunk_count=indexed["chunk_count"],
+        total_bytes=indexed["total_bytes"],
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(index_record)
+    await db.flush()
+
+    file_records = []
+    for source_file in indexed["files"]:
+        file_record = RepositoryFile(
+            index_id=index_record.id,
+            owner_id=user.id,
+            path=source_file["path"],
+            language=source_file["language"],
+            size=source_file["size"],
+            sha=source_file["sha"],
+            chunk_count=len(source_file["chunks"]),
+        )
+        db.add(file_record)
+        await db.flush()
+        file_records.append(file_record)
+        for chunk_number, content in enumerate(source_file["chunks"]):
+            db.add(RepositoryChunk(
+                index_id=index_record.id,
+                file_id=file_record.id,
+                owner_id=user.id,
+                chunk_index=chunk_number,
+                content=content,
+            ))
+
+    submission.status = "indexed"
+    submission.summary = (
+        f"Indexed {indexed['file_count']} source files and {indexed['chunk_count']} chunks "
+        f"from commit {indexed['commit_sha'][:12]}."
+    )
+    await db.flush()
+    await db.refresh(index_record)
+    await db.commit()
+    return RepositoryIndexDetailOut(
+        index=RepositoryIndexOut.model_validate(index_record),
+        files=[RepositoryFileOut.model_validate(item) for item in file_records],
+        notice="Source text was indexed with bounded file/size limits. No repository code was executed.",
+    )
+
+
+@api_router.get(
+    "/repositories/{submission_id}/index",
+    response_model=RepositoryIndexDetailOut,
+)
+async def get_repository_index(
+    submission_id: int,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(RepositoryIndex)
+        .join(RepositorySubmission, RepositorySubmission.id == RepositoryIndex.submission_id)
+        .where(
+            RepositoryIndex.submission_id == submission_id,
+            RepositoryIndex.owner_id == user.id,
+            RepositorySubmission.owner_id == user.id,
+        )
+    )
+    index_record = result.scalar_one_or_none()
+    if index_record is None:
+        raise HTTPException(404, "Repository index not found")
+    files_result = await db.execute(
+        select(RepositoryFile)
+        .where(RepositoryFile.index_id == index_record.id, RepositoryFile.owner_id == user.id)
+        .order_by(RepositoryFile.path.asc())
+    )
+    files = list(files_result.scalars().all())
+    return RepositoryIndexDetailOut(
+        index=RepositoryIndexOut.model_validate(index_record),
+        files=[RepositoryFileOut.model_validate(item) for item in files],
+        notice="Indexed source metadata; raw repository files are not exposed as executable artifacts.",
+    )
+
+
+@api_router.get(
+    "/repositories/{submission_id}/search",
+    response_model=list[RepositorySearchResultOut],
+)
+async def search_repository_index(
+    submission_id: int,
+    q: str = Query(min_length=2, max_length=100),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    index_result = await db.execute(
+        select(RepositoryIndex.id).where(
+            RepositoryIndex.submission_id == submission_id,
+            RepositoryIndex.owner_id == user.id,
+        )
+    )
+    index_id = index_result.scalar_one_or_none()
+    if index_id is None:
+        raise HTTPException(404, "Repository index not found")
+    needle = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    result = await db.execute(
+        select(RepositoryChunk, RepositoryFile)
+        .join(RepositoryFile, RepositoryFile.id == RepositoryChunk.file_id)
+        .where(
+            RepositoryChunk.index_id == index_id,
+            RepositoryChunk.owner_id == user.id,
+            RepositoryFile.owner_id == user.id,
+            RepositoryChunk.content.ilike(f"%{needle}%", escape="\\"),
+        )
+        .order_by(RepositoryFile.path.asc(), RepositoryChunk.chunk_index.asc())
+        .limit(20)
+    )
+    return [
+        RepositorySearchResultOut(
+            path=file_record.path,
+            language=file_record.language,
+            chunk_index=chunk.chunk_index,
+            excerpt=chunk.content[:1200],
+        )
+        for chunk, file_record in result.all()
+    ]
 
 
 async def _primary_github_connection(db: AsyncSession) -> GithubConnection | None:
