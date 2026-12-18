@@ -28,7 +28,7 @@ Normal users cannot use the platform's primary GitHub credential, access the Sup
 - GET /admin/github/connect — begin GitHub OAuth; returns an authorization URL and sets a short-lived HttpOnly state cookie.
 - GET /admin/github/callback — validate the single-use OAuth state, exchange the code, verify the GitHub account and store the encrypted token.
 - GET /admin/github/connection — return connection status, GitHub login and scopes; never returns the token.
-- DELETE /admin/github/connection — disconnect and delete the primary credential.
+- DELETE /admin/github/connection — revoke the upstream OAuth grant and delete the primary credential.
 - GET /admin/github/repositories — list the global repository catalog.
 - POST /admin/github/repositories — add a repository visible to the connected GitHub account, including private repositories.
 - DELETE /admin/github/repositories/{id} — remove a repository from the global catalog.
