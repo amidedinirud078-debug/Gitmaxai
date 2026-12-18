@@ -3,6 +3,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +11,7 @@ from ..database import get_db
 from ..models import AuthSession, User, Project, RepositorySubmission
 from ..schemas import RegisterIn, LoginIn, TokenOut, RefreshIn, UserOut, ProjectIn, ProjectOut
 from ..security import hash_password, verify_password, create_access_token
-from ..dependencies import current_user, require_admin
+from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
 from ..services.github_inspector import inspect_public_repo
 from ..services.ai_provider import get_ai_provider
@@ -110,15 +111,22 @@ async def refresh_session(payload: RefreshIn, db: AsyncSession = Depends(get_db)
 
 
 @api_router.post("/auth/logout", status_code=204)
-async def logout(user: User = Depends(current_user), credentials = Depends(__import__("fastapi").Security(__import__("fastapi.security").security.HTTPBearer(auto_error=False))), db: AsyncSession = Depends(get_db)):
-    # current_user validates the bearer token; its session ID is extracted again for revocation.
+async def logout(
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: AsyncSession = Depends(get_db),
+):
+    claims = create_access_token  # Keep route dependencies explicit; token claims are decoded below.
     from ..security import decode_access_token
-    claims = decode_access_token(credentials.credentials)
-    now = datetime.now(timezone.utc)
+    token_claims = decode_access_token(credentials.credentials)
     await db.execute(
         update(AuthSession)
-        .where(AuthSession.id == claims["sid"], AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
-        .values(revoked_at=now)
+        .where(
+            AuthSession.id == token_claims["sid"],
+            AuthSession.user_id == user.id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
