@@ -5,7 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import get_db
+from .database import get_db, set_tenant_context
 from .models import AuthSession, User
 from .security import decode_access_token
 
@@ -40,6 +40,9 @@ async def current_user(
     user = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(401, "User session is no longer valid")
+
+    # Establish tenant identity only after validating the signed token and live DB session.
+    await set_tenant_context(db, user.id)
     return user
 
 
