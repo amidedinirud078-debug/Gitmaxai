@@ -27,7 +27,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [ ] Configure real GitHub OAuth App credentials and complete Super Admin consent in the deployment environment
 - [ ] Background workers, sandbox execution, pgvector RAG and full admin UI
 
-See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), and [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md).
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), and [docs/GITHUB_OAUTH_SETUP.md](docs/GITHUB_OAUTH_SETUP.md).
 
 ## Quick start
 
