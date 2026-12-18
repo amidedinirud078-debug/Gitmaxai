@@ -25,7 +25,7 @@ All four endpoints require a valid signed-in session. The submission and its ind
 
 ## What is indexed
 
-The scanner reads the repository's default branch using GitHub's public REST API. It records the actual commit SHA, file paths, language labels, byte sizes, blob SHAs and overlapping text chunks. Supported source/configuration formats include Python, JavaScript/TypeScript, JSON, YAML, TOML, Markdown, HTML/CSS, SQL, Go, Rust, Java, C/C++, C#, PHP, Ruby, Vue and Svelte.
+The scanner verifies repository metadata and the latest commit through GitHub's public REST API, then streams a bounded ZIP archive from GitHub's codeload host. This avoids making one unauthenticated API request per source file. It records the actual commit SHA, file paths, language labels, byte sizes, Git blob-compatible SHA-1 identifiers and overlapping text chunks. Supported source/configuration formats include Python, JavaScript/TypeScript, JSON, YAML, TOML, Markdown, HTML/CSS, SQL, Go, Rust, Java, C/C++, C#, PHP, Ruby, Vue and Svelte.
 
 The initial search endpoint performs lexical substring matching in stored chunks. It is not an embedding/vector search engine and does not yet answer natural-language questions about the repository.
 
