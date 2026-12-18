@@ -14,11 +14,13 @@
 1. User identity is global; normal users are created with role=user.
 2. Every project and repository submission carries a non-null owner_id referencing users.id.
 3. Application queries filter by the authenticated owner ID.
-4. PostgreSQL RLS applies to projects, repository_submissions, repository_indexes, repository_files and repository_chunks with both USING and WITH CHECK policies. Missing tenant context denies access.
+4. PostgreSQL RLS applies to projects, repository_submissions, repository_indexes, repository_files, repository_chunks and knowledge documents/chunks with explicit SELECT and write policies. Missing tenant context denies access.
 5. The API sets app.current_user_id transaction-locally only after validating the signed access token and matching live AuthSession row. The context resets at transaction end.
 6. AuthSession records remain protected by authenticated application queries and explicit user_id filters; global admin endpoints do not expose session records.
 7. The primary GitHub credential and global repository catalog are Super Admin-only; user-submitted public repository indexes are private to their owner.
-8. Global knowledge is owned by its publishing Super Admin, readable across tenants, and writable only with a transaction-local admin authorization flag. User/project knowledge remains owner-scoped.\n9. Chat context retrieval includes only global knowledge, the caller's private knowledge, selected owned-project knowledge, and an explicitly selected owned repository index.\n10. Arbitrary source code is never executed in the API process.
+8. Global knowledge is owned by its publishing Super Admin, readable across tenants, and writable only with a transaction-local admin authorization flag. User/project knowledge remains owner-scoped.
+9. Chat context retrieval includes only global knowledge, the caller's private knowledge, selected owned-project knowledge, and an explicitly selected owned repository index.
+10. Arbitrary source code is never executed in the API process.
 
 ## Database migrations
 - Apply schema changes from backend/ with alembic upgrade head.
