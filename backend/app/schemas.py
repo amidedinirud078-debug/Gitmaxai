@@ -70,7 +70,7 @@ class GitHubOAuthStartOut(BaseModel):
 class GitHubConnectionOut(BaseModel):
     connected: bool
     github_login: str | None = None
-    scopes: list[str] = []
+    scopes: list[str] = Field(default_factory=list)
 
 
 class GlobalRepositoryIn(BaseModel):
