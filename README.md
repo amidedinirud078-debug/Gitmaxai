@@ -30,7 +30,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [ ] Complete Phase 6 CI verification; embeddings, semantic search and background indexing workers remain future work
 - [ ] Background workers, sandbox execution, pgvector RAG and full admin UI
 
-See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), and [docs/GITHUB_OAUTH_SETUP.md](docs/GITHUB_OAUTH_SETUP.md), and [docs/REPOSITORY_INDEXING.md](docs/REPOSITORY_INDEXING.md).
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), and [docs/GITHUB_OAUTH_SETUP.md](docs/GITHUB_OAUTH_SETUP.md) and [docs/REPOSITORY_INDEXING.md](docs/REPOSITORY_INDEXING.md).
 
 ## Quick start
 
