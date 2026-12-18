@@ -289,7 +289,7 @@ async def analyze_repository(
         summary=info.get("summary", ""),
     ))
     await db.commit()
-    return {"repository": info, "notice": "Public metadata only; source indexing is not yet enabled."}
+    return {"repository": info, "notice": "Public metadata saved. Use POST /repositories/{submission_id}/index to scan source files."}
 
 
 @api_router.get("/repositories", response_model=list[RepositorySubmissionOut])
@@ -451,7 +451,7 @@ async def search_repository_index(
     index_id = index_result.scalar_one_or_none()
     if index_id is None:
         raise HTTPException(404, "Repository index not found")
-    needle = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    needle = q
     result = await db.execute(
         select(RepositoryChunk, RepositoryFile)
         .join(RepositoryFile, RepositoryFile.id == RepositoryChunk.file_id)
@@ -459,7 +459,7 @@ async def search_repository_index(
             RepositoryChunk.index_id == index_id,
             RepositoryChunk.owner_id == user.id,
             RepositoryFile.owner_id == user.id,
-            RepositoryChunk.content.ilike(f"%{needle}%", escape="\\"),
+            RepositoryChunk.content.ilike(f"%{needle}%"),
         )
         .order_by(RepositoryFile.path.asc(), RepositoryChunk.chunk_index.asc())
         .limit(20)
