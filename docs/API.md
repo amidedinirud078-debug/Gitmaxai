@@ -23,7 +23,12 @@ The refresh token is never returned in JSON and must not be stored in browser lo
 - POST /repositories/{submission_id}/index — scan and index supported text files from an owned public repository submission.
 - GET /repositories/{submission_id}/index — retrieve the caller's own index metadata and indexed file list.
 - GET /repositories/{submission_id}/search?q=term — lexical keyword search across the caller's own indexed source chunks (up to 20 matches).
-- POST /chat — send prompt to configured compatible provider.
+- POST /knowledge — create a private user knowledge document, or project knowledge when project_id is supplied.
+- GET /knowledge — list global knowledge plus the caller's private knowledge; optional project_id includes that owned project's knowledge.
+- GET /knowledge/search?q=term — lexical search over visible knowledge chunks.
+- PATCH /knowledge/{document_id} and DELETE /knowledge/{document_id} — change only caller-owned user/project knowledge.
+- POST /admin/knowledge — Super Admin-only global knowledge publishing.
+- POST /chat — send a prompt to the configured compatible provider; optional project_id and repository_submission_id add authorized retrieved context.
 
 Normal users cannot use the platform's primary GitHub credential, access the Super Admin global repository catalog, or fetch private repositories by URL alone. A public repository submission and its index/files/chunks are scoped to the user who submitted it. Indexing is bounded and synchronous in this phase; it does not execute repository code or generate embeddings.
 
