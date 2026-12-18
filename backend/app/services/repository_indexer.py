@@ -1,14 +1,18 @@
 import base64
+import hashlib
+import io
 import re
+import stat
+import zipfile
 from urllib.parse import quote, urlparse
 
 import httpx
 from fastapi import HTTPException
 
-from ..config import settings
-
 GITHUB_API = "https://api.github.com"
+CODELOAD = "https://codeload.github.com"
 MAX_TREE_ENTRIES = 10000
+MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
 MAX_FILES = 100
 MAX_FILE_BYTES = 256 * 1024
 MAX_TOTAL_BYTES = 8 * 1024 * 1024
@@ -66,6 +70,8 @@ def _safe_source_path(path: str) -> bool:
         return False
     normalized = path.replace("\\", "/")
     parts = normalized.split("/")
+    if any(part in {"", ".", ".."} for part in parts):
+        return False
     if any(part.lower() in _SKIP_DIRS for part in parts):
         return False
     if any(part.lower() in {"secrets", "credentials", "private", "keys"} for part in parts[:-1]):
@@ -107,31 +113,26 @@ def _language_for(path: str) -> str:
     return _TEXT_EXTENSIONS.get(suffix, "Text")
 
 
-def _headers(token: str | None) -> dict[str, str]:
-    headers = {
+def _headers() -> dict[str, str]:
+    return {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "OPBRAIN-AI",
     }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
 
 
-async def _github_get(client: httpx.AsyncClient, url: str, token: str | None) -> dict:
-    response = await client.get(url, headers=_headers(token))
+async def _github_get(client: httpx.AsyncClient, url: str) -> dict:
+    response = await client.get(url, headers=_headers())
     if response.status_code == 404:
-        raise HTTPException(404, "GitHub repository or source object was not found")
+        raise HTTPException(404, "GitHub repository or commit was not found")
     if response.status_code == 403:
         raise HTTPException(429, "GitHub API rate limit or access restriction reached")
-    if response.status_code == 409:
-        raise HTTPException(422, "GitHub repository has no source tree to index")
     if response.status_code != 200:
-        raise HTTPException(502, "GitHub source retrieval failed")
+        raise HTTPException(502, "GitHub repository metadata retrieval failed")
     try:
         return response.json()
     except ValueError as exc:
-        raise HTTPException(502, "GitHub returned an invalid source response") from exc
+        raise HTTPException(502, "GitHub returned an invalid metadata response") from exc
 
 
 async def index_public_repository(raw_url: str) -> dict:
@@ -153,71 +154,81 @@ async def index_public_repository(raw_url: str) -> dict:
         raise HTTPException(422, "Repository URL must use the canonical owner/repository path")
 
     async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
-        metadata = await _github_get(client, f"{GITHUB_API}/repos/{owner}/{repository}", None)
+        metadata = await _github_get(client, f"{GITHUB_API}/repos/{owner}/{repository}")
         if metadata.get("private"):
             raise HTTPException(403, "Private repositories are not eligible for user workspace indexing")
         branch = metadata.get("default_branch") or "main"
         commit = await _github_get(
             client,
             f"{GITHUB_API}/repos/{owner}/{repository}/commits/{quote(branch, safe='')}",
-            None,
         )
         commit_sha = commit.get("sha")
-        tree_sha = (commit.get("commit") or {}).get("tree", {}).get("sha")
-        if not commit_sha or not tree_sha:
+        if not commit_sha or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
             raise HTTPException(502, "GitHub did not return a valid repository commit")
-        tree = await _github_get(
-            client,
-            f"{GITHUB_API}/repos/{owner}/{repository}/git/trees/{tree_sha}?recursive=1",
-            None,
+
+        archive_url = (
+            f"{CODELOAD}/{owner}/{repository}/zip/refs/heads/{quote(branch, safe='')}"
         )
-        entries = tree.get("tree", [])
-        if tree.get("truncated") or len(entries) > MAX_TREE_ENTRIES:
-            raise HTTPException(413, "Repository tree is too large for the current indexing limits")
-        candidates = [
-            entry for entry in entries
-            if entry.get("type") == "blob"
-            and entry.get("mode") in {"100644", "100755"}
-            and entry.get("size", 0) <= MAX_FILE_BYTES
-            and _safe_source_path(entry.get("path", ""))
-        ][:MAX_FILES]
+        archive_response = await client.get(
+            archive_url,
+            headers={"User-Agent": "OPBRAIN-AI", "Accept": "application/zip"},
+        )
+        if archive_response.status_code == 404:
+            raise HTTPException(404, "GitHub source archive was not found")
+        if archive_response.status_code == 403:
+            raise HTTPException(429, "GitHub source archive request was rate limited")
+        if archive_response.status_code != 200:
+            raise HTTPException(502, "GitHub source archive download failed")
+        if len(archive_response.content) > MAX_ARCHIVE_BYTES:
+            raise HTTPException(413, "Compressed repository archive exceeds the indexing limit")
+
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(archive_response.content))
+            entries = archive.infolist()
+        except (zipfile.BadZipFile, OSError) as exc:
+            raise HTTPException(502, "GitHub returned an invalid source archive") from exc
+        if len(entries) > MAX_TREE_ENTRIES:
+            raise HTTPException(413, "Repository contains too many archive entries")
 
         indexed_files = []
         total_bytes = 0
         total_chunks = 0
-        for entry in candidates:
-            if total_bytes >= MAX_TOTAL_BYTES or total_chunks >= MAX_CHUNKS:
+        seen_paths = set()
+        for entry in entries:
+            if entry.is_dir() or stat.S_ISLNK(entry.external_attr >> 16):
+                continue
+            path_parts = entry.filename.split("/")
+            if len(path_parts) < 2:
+                continue
+            relative_path = "/".join(path_parts[1:])
+            if relative_path in seen_paths or not _safe_source_path(relative_path):
+                continue
+            if entry.file_size > MAX_FILE_BYTES:
+                continue
+            if total_bytes + entry.file_size > MAX_TOTAL_BYTES or total_chunks >= MAX_CHUNKS:
                 break
-            sha = entry.get("sha")
-            if not sha or not re.fullmatch(r"[0-9a-f]{40}", sha):
-                continue
-            blob = await _github_get(
-                client,
-                f"{GITHUB_API}/repos/{owner}/{repository}/git/blobs/{sha}",
-                None,
-            )
-            if blob.get("encoding") != "base64" or not blob.get("content"):
-                continue
+            seen_paths.add(relative_path)
             try:
-                raw = base64.b64decode(blob["content"], validate=False)
+                raw = archive.read(entry)
                 if len(raw) > MAX_FILE_BYTES or total_bytes + len(raw) > MAX_TOTAL_BYTES:
                     continue
                 content = raw.decode("utf-8")
-            except (ValueError, UnicodeDecodeError):
+            except (ValueError, UnicodeDecodeError, RuntimeError, zipfile.BadZipFile):
                 continue
             if "\x00" in content:
                 continue
             content = _redact_sensitive_content(content)
-            chunks = chunk_text(content)
-            remaining = MAX_CHUNKS - total_chunks
-            chunks = chunks[:remaining]
+            chunks = chunk_text(content)[: MAX_CHUNKS - total_chunks]
             if not chunks:
                 continue
+            blob_sha = hashlib.sha1(
+                b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw
+            ).hexdigest()
             indexed_files.append({
-                "path": entry["path"],
-                "sha": sha,
+                "path": relative_path,
+                "sha": blob_sha,
                 "size": len(raw),
-                "language": _language_for(entry["path"]),
+                "language": _language_for(relative_path),
                 "chunks": chunks,
             })
             total_bytes += len(raw)
@@ -235,6 +246,7 @@ async def index_public_repository(raw_url: str) -> dict:
         "chunk_count": total_chunks,
         "total_bytes": total_bytes,
         "limits": {
+            "max_archive_bytes": MAX_ARCHIVE_BYTES,
             "max_files": MAX_FILES,
             "max_file_bytes": MAX_FILE_BYTES,
             "max_total_bytes": MAX_TOTAL_BYTES,
