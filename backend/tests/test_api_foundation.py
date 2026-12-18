@@ -79,6 +79,26 @@ async def test_auth_project_isolation_and_admin_boundary():
             forbidden = await client.get("/api/v1/admin/overview", headers=first_headers)
             assert forbidden.status_code == 403
 
+            # Refresh tokens rotate once and cannot be replayed.
+            old_refresh = second_login.json()["refresh_token"]
+            rotated = await client.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh})
+            assert rotated.status_code == 200
+            assert rotated.json()["refresh_token"] != old_refresh
+            replay = await client.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh})
+            assert replay.status_code == 401
+
+            # Logout revokes the active access token immediately and disables refresh.
+            rotated_headers = {"Authorization": f"Bearer {rotated.json()['access_token']}"}
+            logout = await client.post("/api/v1/auth/logout", headers=rotated_headers)
+            assert logout.status_code == 204
+            after_logout = await client.get("/api/v1/auth/me", headers=rotated_headers)
+            assert after_logout.status_code == 401
+            refresh_after_logout = await client.post(
+                "/api/v1/auth/refresh",
+                json={"refresh_token": rotated.json()["refresh_token"]},
+            )
+            assert refresh_after_logout.status_code == 401
+
             unauthenticated = await client.get("/api/v1/auth/me")
             assert unauthenticated.status_code == 401
     finally:
