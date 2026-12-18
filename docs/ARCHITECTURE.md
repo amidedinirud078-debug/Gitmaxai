@@ -3,9 +3,9 @@
 ## System boundaries
 - Next.js frontend: presentation and browser-side API calls.
 - FastAPI: identity, authorization, projects, repository metadata, AI-provider gateway and orchestration APIs.
-- SQL database: users, sessions, projects, repository submissions, per-user repository indexes, file metadata and source chunks. SQLite is for local development; PostgreSQL is the target relational database.
+- SQL database: users, sessions, projects, repository submissions, per-user repository indexes, global/user/project knowledge documents and chunks. SQLite is for local development; PostgreSQL is the target relational database.
 - Alembic: explicit, versioned schema changes. The API does not run create_all() at startup.
-- PostgreSQL Row-Level Security: tenant policies protect projects, repository submissions and all repository index/file/chunk records using a transaction-local tenant identity set only after access-token and server-side session validation.
+- PostgreSQL Row-Level Security: tenant policies protect projects, repository submissions, repository index/file/chunk records and knowledge documents/chunks. Global knowledge is readable by authenticated tenants; only an admin-authorized transaction may write it.
 - AI provider: OpenAI-compatible endpoint configured only on the server.
 - GitHub integration: Super Admin-only OAuth manages the platform's primary credential and global repository catalog. Normal-user source indexing is separate and accepts only each user's own public repository submissions.
 - Repository indexer: retrieves a bounded public source ZIP archive, filters generated/binary/sensitive paths, redacts common secret patterns, detects languages, chunks text and stores it under owner-scoped RLS. It never executes repository code.
@@ -18,7 +18,7 @@
 5. The API sets app.current_user_id transaction-locally only after validating the signed access token and matching live AuthSession row. The context resets at transaction end.
 6. AuthSession records remain protected by authenticated application queries and explicit user_id filters; global admin endpoints do not expose session records.
 7. The primary GitHub credential and global repository catalog are Super Admin-only; user-submitted public repository indexes are private to their owner.
-8. Arbitrary source code is never executed in the API process.
+8. Global knowledge is owned by its publishing Super Admin, readable across tenants, and writable only with a transaction-local admin authorization flag. User/project knowledge remains owner-scoped.\n9. Chat context retrieval includes only global knowledge, the caller's private knowledge, selected owned-project knowledge, and an explicitly selected owned repository index.\n10. Arbitrary source code is never executed in the API process.
 
 ## Database migrations
 - Apply schema changes from backend/ with alembic upgrade head.
