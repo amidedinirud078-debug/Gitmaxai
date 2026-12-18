@@ -55,12 +55,16 @@ def upgrade() -> None:
             CREATE POLICY knowledge_documents_write ON knowledge_documents
             FOR ALL
             USING (
-                owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer
-                AND (visibility <> 'global' OR current_setting('app.is_super_admin', true) = 'true')
+                (
+                    (owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer AND visibility <> 'global')
+                    OR (visibility = 'global' AND current_setting('app.is_super_admin', true) = 'true')
+                )
             )
             WITH CHECK (
-                owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer
-                AND (visibility <> 'global' OR current_setting('app.is_super_admin', true) = 'true')
+                (
+                    (owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer AND visibility <> 'global')
+                    OR (visibility = 'global' AND current_setting('app.is_super_admin', true) = 'true')
+                )
             )
         """))
         op.execute(sa.text("""
