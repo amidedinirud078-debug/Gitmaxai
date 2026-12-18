@@ -27,6 +27,8 @@ async def inspect_public_repo(raw_url: str) -> dict:
     ):
         raise HTTPException(422, "Invalid GitHub repository URL")
     owner, repo = parts
+    if parsed.path != f"/{owner}/{repo}":
+        raise HTTPException(422, "Repository URL must use the canonical owner/repository path")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "OPBRAIN-AI"}
     async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
         response = await client.get(f"https://api.github.com/repos/{owner}/{repo}", headers=headers)
