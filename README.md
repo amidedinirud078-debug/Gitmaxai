@@ -20,7 +20,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Optional server-side OpenAI-compatible provider adapter
 - [x] Agent planning interface (does not execute generated code)
 - [x] Backend integration tests and frontend production build in GitHub Actions
-- [ ] Full Phase 4 PostgreSQL migration/RLS verification and additional tenant tables
+- [x] Phase 4 PostgreSQL migration, legacy-schema adoption and RLS verification (additional domain tables are added with their later feature phases)
 - [ ] Production OAuth, background workers, sandbox execution, pgvector RAG and full admin UI
 
 See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), and [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md).
