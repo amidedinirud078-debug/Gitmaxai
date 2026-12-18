@@ -1,17 +1,51 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from ..database import get_db
-from ..models import User, Project, RepositorySubmission
-from ..schemas import RegisterIn, LoginIn, TokenOut, UserOut, ProjectIn, ProjectOut
+from ..models import AuthSession, User, Project, RepositorySubmission
+from ..schemas import RegisterIn, LoginIn, TokenOut, RefreshIn, UserOut, ProjectIn, ProjectOut
 from ..security import hash_password, verify_password, create_access_token
 from ..dependencies import current_user, require_admin
+from ..config import settings
 from ..services.github_inspector import inspect_public_repo
 from ..services.ai_provider import get_ai_provider
+
 api_router = APIRouter()
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _new_refresh_token() -> str:
+    return secrets.token_urlsafe(48)
+
+
+def _issue_session(user: User) -> tuple[AuthSession, str, str]:
+    now = datetime.now(timezone.utc)
+    session_id = secrets.token_urlsafe(32)
+    refresh_token = _new_refresh_token()
+    session = AuthSession(
+        id=session_id,
+        user_id=user.id,
+        refresh_token_hash=_token_hash(refresh_token),
+        expires_at=now + timedelta(minutes=settings.access_token_expire_minutes),
+        refresh_expires_at=now + timedelta(days=settings.refresh_token_expire_days),
+    )
+    access_token = create_access_token(user.id, user.role, session_id)
+    return session, access_token, refresh_token
+
+
 @api_router.get("/system/health")
 async def health():
     return {"status": "ok", "service": "opbrain-api"}
+
+
 @api_router.post("/auth/register", response_model=UserOut, status_code=201)
 async def register(payload: RegisterIn, db: AsyncSession = Depends(get_db)):
     email = payload.email.lower()
@@ -23,16 +57,78 @@ async def register(payload: RegisterIn, db: AsyncSession = Depends(get_db)):
     await db.commit()
     await db.refresh(user)
     return user
+
+
 @api_router.post("/auth/login", response_model=TokenOut)
 async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == payload.email.lower()))
     user = result.scalar_one_or_none()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(401, "Invalid email or password")
-    return TokenOut(access_token=create_access_token(user.id, user.role))
+    session, access_token, refresh_token = _issue_session(user)
+    db.add(session)
+    await db.commit()
+    return TokenOut(access_token=access_token, refresh_token=refresh_token)
+
+
+@api_router.post("/auth/refresh", response_model=TokenOut)
+async def refresh_session(payload: RefreshIn, db: AsyncSession = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    old_hash = _token_hash(payload.refresh_token)
+    result = await db.execute(
+        select(AuthSession, User)
+        .join(User, User.id == AuthSession.user_id)
+        .where(
+            AuthSession.refresh_token_hash == old_hash,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.refresh_expires_at > now,
+        )
+    )
+    record = result.one_or_none()
+    if record is None:
+        raise HTTPException(401, "Refresh token is invalid, expired, or already used")
+    session, user = record
+    new_refresh = _new_refresh_token()
+    new_hash = _token_hash(new_refresh)
+    new_expiry = now + timedelta(minutes=settings.access_token_expire_minutes)
+    changed = await db.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.id == session.id,
+            AuthSession.refresh_token_hash == old_hash,
+            AuthSession.revoked_at.is_(None),
+            AuthSession.refresh_expires_at > now,
+        )
+        .values(refresh_token_hash=new_hash, expires_at=new_expiry)
+    )
+    if changed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(401, "Refresh token has already been used")
+    await db.commit()
+    access_token = create_access_token(user.id, user.role, session.id)
+    return TokenOut(access_token=access_token, refresh_token=new_refresh)
+
+
+@api_router.post("/auth/logout", status_code=204)
+async def logout(user: User = Depends(current_user), credentials = Depends(__import__("fastapi").Security(__import__("fastapi.security").security.HTTPBearer(auto_error=False))), db: AsyncSession = Depends(get_db)):
+    # current_user validates the bearer token; its session ID is extracted again for revocation.
+    from ..security import decode_access_token
+    claims = decode_access_token(credentials.credentials)
+    now = datetime.now(timezone.utc)
+    await db.execute(
+        update(AuthSession)
+        .where(AuthSession.id == claims["sid"], AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @api_router.get("/auth/me", response_model=UserOut)
 async def me(user: User = Depends(current_user)):
     return user
+
+
 @api_router.post("/projects", response_model=ProjectOut, status_code=201)
 async def create_project(payload: ProjectIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     project = Project(owner_id=user.id, name=payload.name, description=payload.description)
@@ -40,10 +136,14 @@ async def create_project(payload: ProjectIn, user: User = Depends(current_user),
     await db.commit()
     await db.refresh(project)
     return project
+
+
 @api_router.get("/projects", response_model=list[ProjectOut])
 async def list_projects(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Project).where(Project.owner_id == user.id).order_by(Project.id.desc()))
     return list(result.scalars().all())
+
+
 @api_router.delete("/projects/{project_id}", status_code=204)
 async def delete_project(project_id: int, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Project).where(Project.id == project_id, Project.owner_id == user.id))
@@ -52,6 +152,8 @@ async def delete_project(project_id: int, user: User = Depends(current_user), db
         raise HTTPException(404, "Project not found")
     await db.delete(project)
     await db.commit()
+
+
 @api_router.post("/repositories/analyze")
 async def analyze_repository(payload: dict, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     url = str(payload.get("url", ""))
@@ -59,6 +161,8 @@ async def analyze_repository(payload: dict, user: User = Depends(current_user), 
     db.add(RepositorySubmission(owner_id=user.id, url=url, status="analyzed", summary=info.get("summary", "")))
     await db.commit()
     return {"repository": info, "notice": "Metadata only; source indexing is not yet enabled."}
+
+
 @api_router.post("/chat")
 async def chat(payload: dict, user: User = Depends(current_user)):
     prompt = str(payload.get("message", "")).strip()
@@ -68,6 +172,8 @@ async def chat(payload: dict, user: User = Depends(current_user)):
     if not provider.available:
         return {"message": "AI provider is not configured. Set server-side AI_BASE_URL, AI_API_KEY and AI_MODEL.", "mode": "unconfigured"}
     return {"message": await provider.complete(prompt), "mode": "provider"}
+
+
 @api_router.get("/admin/overview")
 async def admin_overview(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     users = await db.execute(select(User.id))
