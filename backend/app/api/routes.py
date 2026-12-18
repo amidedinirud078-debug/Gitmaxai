@@ -4,12 +4,12 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..models import AuthSession, User, Project, RepositorySubmission
-from ..schemas import RegisterIn, LoginIn, TokenOut, RefreshIn, UserOut, ProjectIn, ProjectOut
+from ..schemas import RegisterIn, LoginIn, TokenOut, RefreshIn, RoleUpdateIn, UserOut, ProjectIn, ProjectOut
 from ..security import hash_password, verify_password, create_access_token, decode_access_token
 from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
@@ -180,6 +180,43 @@ async def chat(payload: dict, user: User = Depends(current_user)):
         return {"message": "AI provider is not configured. Set server-side AI_BASE_URL, AI_API_KEY and AI_MODEL.", "mode": "unconfigured"}
     return {"message": await provider.complete(prompt), "mode": "provider"}
 
+
+
+@api_router.get("/admin/users", response_model=list[UserOut])
+async def admin_list_users(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(User).order_by(User.id.asc()))
+    return list(result.scalars().all())
+
+
+@api_router.patch("/admin/users/{user_id}/role", response_model=UserOut)
+async def admin_update_user_role(
+    user_id: int,
+    payload: RoleUpdateIn,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if user_id == admin.id and payload.role != admin.role:
+        raise HTTPException(409, "You cannot change your own Super Admin role")
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    target = result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(404, "User not found")
+
+    if target.role == "super_admin" and payload.role != "super_admin":
+        count_result = await db.execute(
+            select(func.count(User.id)).where(User.role == "super_admin")
+        )
+        if count_result.scalar_one() <= 1:
+            raise HTTPException(409, "Cannot remove the last Super Admin")
+
+    target.role = payload.role
+    await db.commit()
+    await db.refresh(target)
+    return target
 
 @api_router.get("/admin/overview")
 async def admin_overview(_: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
