@@ -204,6 +204,8 @@ async def index_public_repository(raw_url: str) -> dict:
         total_chunks = 0
         seen_paths = set()
         for entry in entries:
+            if len(indexed_files) >= MAX_FILES:
+                break
             if entry.is_dir() or stat.S_ISLNK(entry.external_attr >> 16):
                 continue
             path_parts = entry.filename.split("/")
