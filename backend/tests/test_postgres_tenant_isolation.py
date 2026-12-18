@@ -142,6 +142,68 @@ async def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
                     await connection.execute(text(statement), params)
                 await transaction.rollback()
 
+        # Global knowledge is readable to all tenants but only an admin-authorized
+        # transaction may create, update or delete it.
+        async with engine.begin() as connection:
+            admin_id = (await connection.execute(
+                text("INSERT INTO users (email, password_hash, role, created_at) "
+                     "VALUES (:email, 'test-hash', 'super_admin', now()) RETURNING id"),
+                {"email": f"knowledge-admin-{suffix}@example.test"},
+            )).scalar_one()
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("SELECT set_config('app.current_user_id', :tenant, true)"),
+                {"tenant": str(admin_id)},
+            )
+            await connection.execute(text("SELECT set_config('app.is_super_admin', 'true', true)"))
+            global_doc_id = (await connection.execute(
+                text("INSERT INTO knowledge_documents "
+                     "(owner_id, project_id, title, content, visibility, source_type, created_at, updated_at) "
+                     "VALUES (:owner, NULL, 'global test', 'shared architecture note', 'global', 'manual', now(), now()) "
+                     "RETURNING id"),
+                {"owner": admin_id},
+            )).scalar_one()
+            await connection.execute(
+                text("INSERT INTO knowledge_chunks (document_id, owner_id, chunk_index, content) "
+                     "VALUES (:doc, :owner, 0, 'shared architecture note')"),
+                {"doc": global_doc_id, "owner": admin_id},
+            )
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("SELECT set_config('app.current_user_id', :tenant, true)"),
+                {"tenant": str(user_b)},
+            )
+            assert (await connection.execute(
+                text("SELECT id FROM knowledge_documents WHERE id = :doc"),
+                {"doc": global_doc_id},
+            )).scalar_one() == global_doc_id
+            assert (await connection.execute(
+                text("SELECT id FROM knowledge_chunks WHERE document_id = :doc"),
+                {"doc": global_doc_id},
+            )).scalar_one() is not None
+            assert (await connection.execute(
+                text("UPDATE knowledge_documents SET title = 'tampered' WHERE id = :doc RETURNING id"),
+                {"doc": global_doc_id},
+            )).all() == []
+            assert (await connection.execute(
+                text("DELETE FROM knowledge_documents WHERE id = :doc RETURNING id"),
+                {"doc": global_doc_id},
+            )).all() == []
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            await connection.execute(
+                text("SELECT set_config('app.current_user_id', :tenant, true)"),
+                {"tenant": str(user_b)},
+            )
+            with pytest.raises(DBAPIError):
+                await connection.execute(
+                    text("INSERT INTO knowledge_documents "
+                         "(owner_id, project_id, title, content, visibility, source_type, created_at, updated_at) "
+                         "VALUES (:owner, NULL, 'fake global', 'not allowed', 'global', 'manual', now(), now())"),
+                    {"owner": user_b},
+                )
+            await transaction.rollback()
+
         # Exercise the real FastAPI dependency: a validated session installs the
         # transaction-local tenant ID before project queries reach PostgreSQL.
         now = datetime.now(timezone.utc)
