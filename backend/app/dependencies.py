@@ -5,7 +5,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import get_db, set_tenant_context
+from .database import get_db, set_tenant_context, set_admin_context
 from .models import AuthSession, User
 from .security import decode_access_token
 
@@ -46,7 +46,11 @@ async def current_user(
     return user
 
 
-async def require_admin(user: User = Depends(current_user)) -> User:
+async def require_admin(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
     if user.role != "super_admin":
         raise HTTPException(403, "Super Admin permission required")
+    await set_admin_context(db)
     return user
