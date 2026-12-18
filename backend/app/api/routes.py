@@ -248,8 +248,10 @@ async def me(user: User = Depends(current_user)):
 async def create_project(payload: ProjectIn, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     project = Project(owner_id=user.id, name=payload.name, description=payload.description)
     db.add(project)
-    await db.commit()
+    # Refresh while the transaction-local RLS tenant context is still active.
+    await db.flush()
     await db.refresh(project)
+    await db.commit()
     return project
 
 
