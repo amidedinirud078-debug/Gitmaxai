@@ -76,6 +76,12 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 )).scalars().all()
                 assert "ix_projects_owner_created" in indexes
                 assert "ix_repository_submissions_owner_created" in indexes
+                tables = (await connection.execute(
+                    text("SELECT name FROM sqlite_master WHERE type='table'")
+                )).scalars().all()
+                assert "github_connections" in tables
+                assert "github_oauth_states" in tables
+                assert "global_repositories" in tables
         finally:
             await verify_engine.dispose()
     finally:
