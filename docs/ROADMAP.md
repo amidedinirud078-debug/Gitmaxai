@@ -4,7 +4,7 @@
 |---|---|---|
 | 1 | Repository inspection and architecture | Scaffolded |
 | 2 | Project foundation | Complete — backend integration tests and frontend production build passed in GitHub Actions |
-| 3 | Authentication and RBAC | Basic password auth/JWT + admin dependency; production session lifecycle pending |
+| 3 | Authentication and RBAC | Complete — session-bound access tokens, HttpOnly refresh-cookie rotation, session listing/revocation, logout-all, production secret/origin validation, browser auth client, Super Admin role controls and CI tests passed |
 | 4 | Database and tenant isolation | Basic owner-scoped models/routes; PostgreSQL migrations/RLS pending |
 | 5 | GitHub integration | Public metadata inspector only; admin OAuth pending |
 | 6 | Repository intelligence | Pending |
