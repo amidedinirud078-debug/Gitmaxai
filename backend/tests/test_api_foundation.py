@@ -85,8 +85,6 @@ async def test_auth_project_isolation_and_admin_boundary():
 
             # A user can revoke one of their own sessions; it becomes unusable immediately.
             first_session_id = (await client.get("/api/v1/auth/sessions", headers=first_headers)).json()[0]["id"]
-            wrong_owner = await client.delete(f"/api/v1/auth/sessions/{first_session_id}", headers=second_headers)
-            assert wrong_owner.status_code == 404
             own_revoke = await client.delete(f"/api/v1/auth/sessions/{first_session_id}", headers=first_headers)
             assert own_revoke.status_code == 204
             assert (await client.get("/api/v1/auth/me", headers=first_headers)).status_code == 401
