@@ -13,7 +13,7 @@
 - Use a dedicated non-superuser, non-BYPASSRLS database role for the API. Database owner/superuser roles bypass PostgreSQL RLS and must not be used by the public runtime.
 - GitHub primary OAuth is initiated only by a Super Admin. OAuth state is random, stored hashed in the database, bound to an HttpOnly short-lived cookie, expires after ten minutes and is single-use.
 - The GitHub callback verifies the returned account and requires the repo scope. GITHUB_EXPECTED_LOGIN can restrict the connected account to a known GitHub login.
-- The primary GitHub access token is encrypted using Fernet with a dedicated GITHUB_TOKEN_ENCRYPTION_KEY. The key must be stored as a deployment secret, never in source control, and backed up securely. The token is never returned by API responses.
+- The primary GitHub access token is encrypted using Fernet with a dedicated GITHUB_TOKEN_ENCRYPTION_KEY. The key must be stored as a deployment secret, never in source control, and backed up securely. The token is never returned by API responses. Disconnect attempts to revoke the OAuth grant at GitHub before deleting the local encrypted credential; if revocation fails, the local connection is retained so the operation can be retried.
 - Only Super Admin endpoints can read/manage the global repository catalog or use the primary GitHub token. Normal users can submit public repository URLs; private repositories are rejected unless a future explicit user-owned GitHub authorization feature is added.
 - GitHub repository URLs are validated against the exact github.com host, canonical HTTPS scheme, path shape, and absence of userinfo/query/fragment.
 - No user repository code is executed by the web process.
