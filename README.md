@@ -20,14 +20,17 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Super Admin-only GitHub OAuth flow with single-use state, encrypted primary token storage and GitHub grant revocation (CI-verified)
 - [x] Super Admin global repository catalog for public/private repositories, with upstream token revocation on disconnect
 - [x] Per-user public repository submissions and owner-scoped submission history
+- [x] Bounded public source scanner, language detection, chunked source indexing and owner-scoped lexical code search
+- [x] PostgreSQL RLS for repository index, file and chunk data; common secret redaction and generated/binary file filtering
 - [x] Optional server-side OpenAI-compatible provider adapter
 - [x] Agent planning interface (does not execute generated code)
 - [x] Backend integration tests and frontend production build in GitHub Actions
 - [x] Phase 4 PostgreSQL migration, legacy-schema adoption and RLS verification (additional domain tables are added with their later feature phases)
 - [ ] Configure real GitHub OAuth App credentials and complete Super Admin consent in the deployment environment
+- [ ] Complete Phase 6 CI verification; embeddings, semantic search and background indexing workers remain future work
 - [ ] Background workers, sandbox execution, pgvector RAG and full admin UI
 
-See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), and [docs/GITHUB_OAUTH_SETUP.md](docs/GITHUB_OAUTH_SETUP.md).
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), and [docs/GITHUB_OAUTH_SETUP.md](docs/GITHUB_OAUTH_SETUP.md), and [docs/REPOSITORY_INDEXING.md](docs/REPOSITORY_INDEXING.md).
 
 ## Quick start
 
