@@ -169,21 +169,30 @@ async def index_public_repository(raw_url: str) -> dict:
         archive_url = (
             f"{CODELOAD}/{owner}/{repository}/zip/refs/heads/{quote(branch, safe='')}"
         )
-        archive_response = await client.get(
+        archive_parts = []
+        archive_size = 0
+        async with client.stream(
+            "GET",
             archive_url,
             headers={"User-Agent": "OPBRAIN-AI", "Accept": "application/zip"},
-        )
-        if archive_response.status_code == 404:
-            raise HTTPException(404, "GitHub source archive was not found")
-        if archive_response.status_code == 403:
-            raise HTTPException(429, "GitHub source archive request was rate limited")
-        if archive_response.status_code != 200:
-            raise HTTPException(502, "GitHub source archive download failed")
-        if len(archive_response.content) > MAX_ARCHIVE_BYTES:
-            raise HTTPException(413, "Compressed repository archive exceeds the indexing limit")
+        ) as archive_response:
+            if archive_response.status_code == 404:
+                raise HTTPException(404, "GitHub source archive was not found")
+            if archive_response.status_code == 403:
+                raise HTTPException(429, "GitHub source archive request was rate limited")
+            if archive_response.status_code != 200:
+                raise HTTPException(502, "GitHub source archive download failed")
+            declared_size = archive_response.headers.get("content-length")
+            if declared_size and declared_size.isdigit() and int(declared_size) > MAX_ARCHIVE_BYTES:
+                raise HTTPException(413, "Compressed repository archive exceeds the indexing limit")
+            async for part in archive_response.aiter_bytes():
+                archive_size += len(part)
+                if archive_size > MAX_ARCHIVE_BYTES:
+                    raise HTTPException(413, "Compressed repository archive exceeds the indexing limit")
+                archive_parts.append(part)
 
         try:
-            archive = zipfile.ZipFile(io.BytesIO(archive_response.content))
+            archive = zipfile.ZipFile(io.BytesIO(b"".join(archive_parts)))
             entries = archive.infolist()
         except (zipfile.BadZipFile, OSError) as exc:
             raise HTTPException(502, "GitHub returned an invalid source archive") from exc
@@ -209,7 +218,8 @@ async def index_public_repository(raw_url: str) -> dict:
                 break
             seen_paths.add(relative_path)
             try:
-                raw = archive.read(entry)
+                with archive.open(entry) as source_stream:
+                    raw = source_stream.read(MAX_FILE_BYTES + 1)
                 if len(raw) > MAX_FILE_BYTES or total_bytes + len(raw) > MAX_TOTAL_BYTES:
                     continue
                 content = raw.decode("utf-8")
