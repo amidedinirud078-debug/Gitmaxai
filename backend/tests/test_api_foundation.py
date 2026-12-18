@@ -1,0 +1,86 @@
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.database import Base, get_db
+from app.main import app
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.mark.asyncio
+async def test_auth_project_isolation_and_admin_boundary():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    async def override_get_db():
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            first = await client.post(
+                "/api/v1/auth/register",
+                json={"email": "first@example.com", "password": "correct-horse-123"},
+            )
+            assert first.status_code == 201
+
+            duplicate = await client.post(
+                "/api/v1/auth/register",
+                json={"email": "FIRST@example.com", "password": "correct-horse-123"},
+            )
+            assert duplicate.status_code == 409
+
+            second = await client.post(
+                "/api/v1/auth/register",
+                json={"email": "second@example.com", "password": "another-pass-456"},
+            )
+            assert second.status_code == 201
+
+            first_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "first@example.com", "password": "correct-horse-123"},
+            )
+            second_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": "second@example.com", "password": "another-pass-456"},
+            )
+            assert first_login.status_code == 200
+            assert second_login.status_code == 200
+
+            first_token = first_login.json()["access_token"]
+            second_token = second_login.json()["access_token"]
+            first_headers = {"Authorization": f"Bearer {first_token}"}
+            second_headers = {"Authorization": f"Bearer {second_token}"}
+
+            me = await client.get("/api/v1/auth/me", headers=first_headers)
+            assert me.status_code == 200
+            assert me.json()["email"] == "first@example.com"
+
+            created = await client.post(
+                "/api/v1/projects",
+                headers=first_headers,
+                json={"name": "Private project", "description": "belongs to first user"},
+            )
+            assert created.status_code == 201
+
+            first_projects = await client.get("/api/v1/projects", headers=first_headers)
+            second_projects = await client.get("/api/v1/projects", headers=second_headers)
+            assert len(first_projects.json()) == 1
+            assert second_projects.json() == []
+
+            forbidden = await client.get("/api/v1/admin/overview", headers=first_headers)
+            assert forbidden.status_code == 403
+
+            unauthenticated = await client.get("/api/v1/auth/me")
+            assert unauthenticated.status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+        await engine.dispose()
