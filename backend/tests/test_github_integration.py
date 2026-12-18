@@ -14,6 +14,8 @@ from app.main import app
 from app.models import AuthSession, GlobalRepository, GithubConnection, User
 from app.security import create_access_token
 from app.services.github_crypto import decrypt_token
+from app.services.github_inspector import inspect_public_repo
+from fastapi import HTTPException
 
 
 @pytest.mark.asyncio
@@ -57,6 +59,20 @@ async def test_admin_github_oauth_and_global_catalog_are_admin_only(monkeypatch)
     monkeypatch.setattr("app.api.routes.exchange_code", fake_exchange_code)
     monkeypatch.setattr("app.api.routes.github_user", fake_github_user)
     monkeypatch.setattr("app.api.routes.get_repository", fake_get_repository)
+
+    async def fake_inspect_public_repo(url):
+        assert url == "https://github.com/example/public-demo"
+        return {
+            "full_name": "example/public-demo",
+            "html_url": "https://github.com/example/public-demo",
+            "default_branch": "main",
+            "description": "Public demo",
+            "language": "Python",
+            "visibility": "public",
+            "summary": "Public repository metadata retrieved.",
+        }
+
+    monkeypatch.setattr("app.api.routes.inspect_public_repo", fake_inspect_public_repo)
 
     now = datetime.now(timezone.utc)
     async with session_factory() as db:
@@ -143,6 +159,18 @@ async def test_admin_github_oauth_and_global_catalog_are_admin_only(monkeypatch)
             )
             assert duplicate.status_code == 409
 
+            # A normal user can analyze a public repository; the saved submission is owner-scoped.
+            analyzed = await client.post(
+                "/api/v1/repositories/analyze",
+                headers=user_headers,
+                json={"url": "https://github.com/example/public-demo"},
+            )
+            assert analyzed.status_code == 200
+            own_submissions = await client.get("/api/v1/repositories", headers=user_headers)
+            assert own_submissions.status_code == 200 and len(own_submissions.json()) == 1
+            admin_submissions = await client.get("/api/v1/repositories", headers=admin_headers)
+            assert admin_submissions.status_code == 200 and admin_submissions.json() == []
+
             # Normal users cannot see the Super Admin's global private catalog.
             user_global = await client.get("/api/v1/admin/github/repositories", headers=user_headers)
             assert user_global.status_code == 403
@@ -167,3 +195,17 @@ async def test_admin_github_oauth_and_global_catalog_are_admin_only(monkeypatch)
     finally:
         app.dependency_overrides.clear()
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_public_repo_inspector_rejects_ambiguous_urls_before_network():
+    for url in (
+        "https://user@github.com/org/repo",
+        "https://github.com/org/repo?redirect=evil.example",
+        "https://github.com//org/repo",
+        "http://github.com/org/repo",
+        "https://github.com/org/repo/extra",
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await inspect_public_repo(url)
+        assert exc.value.status_code == 422
