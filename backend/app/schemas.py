@@ -47,3 +47,43 @@ class ProjectOut(BaseModel):
     id: int
     name: str
     description: str
+
+
+class RepositoryAnalyzeIn(BaseModel):
+    url: str = Field(min_length=20, max_length=500)
+
+
+class RepositorySubmissionOut(BaseModel):
+    id: int
+    url: str
+    status: str
+    summary: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class GitHubOAuthStartOut(BaseModel):
+    authorization_url: str
+
+
+class GitHubConnectionOut(BaseModel):
+    connected: bool
+    github_login: str | None = None
+    scopes: list[str] = []
+
+
+class GlobalRepositoryIn(BaseModel):
+    full_name: str = Field(min_length=3, max_length=200, pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+class GlobalRepositoryOut(BaseModel):
+    id: int
+    full_name: str
+    html_url: str
+    default_branch: str
+    visibility: str
+    description: str | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
