@@ -153,3 +153,7 @@ class KnowledgeSearchResultOut(BaseModel):
     visibility: str
     project_id: int | None
     excerpt: str
+
+
+class KnowledgeDocumentDetailOut(KnowledgeDocumentOut):
+    content: str
