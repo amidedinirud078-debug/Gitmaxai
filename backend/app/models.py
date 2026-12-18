@@ -130,7 +130,7 @@ class RepositoryFile(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     index_id: Mapped[int] = mapped_column(ForeignKey("repository_indexes.id", ondelete="CASCADE"), index=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    path: Mapped[str] = mapped_column(String(1024))
+    path: Mapped[str] = mapped_column(String(500))
     language: Mapped[str | None] = mapped_column(String(50), nullable=True)
     size: Mapped[int] = mapped_column(default=0)
     sha: Mapped[str] = mapped_column(String(40))
