@@ -32,7 +32,7 @@ The initial search endpoint performs lexical substring matching in stored chunks
 ## Safety and current limits
 
 - Public repositories only; the Super Admin's primary GitHub token and global/private repository catalog are not used.
-- Maximum 10,000 tree entries, 100 source files, 256 KiB per file, 8 MiB total source bytes and 2,000 chunks per index.
+- Maximum 20 MiB compressed archive, 10,000 archive entries, 100 source files, 256 KiB per file, 8 MiB total source bytes and 2,000 chunks per index.
 - Vendor/build/cache directories, lockfiles, binary files, environment files, common key files and likely secret directories are skipped.
 - Common credential assignments, GitHub tokens, AWS access keys and PEM private-key blocks are redacted before text is stored. Secret detection is heuristic and cannot guarantee every credential is found; do not publish secrets in public repositories.
 - Source code is never executed by the API.
