@@ -101,6 +101,7 @@ async def refresh_session(payload: RefreshIn, db: AsyncSession = Depends(get_db)
             AuthSession.refresh_expires_at > now,
         )
         .values(refresh_token_hash=new_hash, expires_at=new_expiry)
+        .execution_options(synchronize_session=False)
     )
     if changed.rowcount != 1:
         await db.rollback()
