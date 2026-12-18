@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, BigInteger
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -58,4 +58,41 @@ class RepositorySubmission(Base):
     url: Mapped[str] = mapped_column(String(500))
     status: Mapped[str] = mapped_column(String(30), default="submitted")
     summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GithubConnection(Base):
+    __tablename__ = "github_connections"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    connected_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    github_user_id: Mapped[int] = mapped_column(BigInteger)
+    github_login: Mapped[str] = mapped_column(String(100))
+    encrypted_access_token: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GithubOAuthState(Base):
+    __tablename__ = "github_oauth_states"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    initiated_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GlobalRepository(Base):
+    __tablename__ = "global_repositories"
+    __table_args__ = (
+        CheckConstraint("visibility IN ('public', 'private')", name="ck_global_repositories_visibility"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    full_name: Mapped[str] = mapped_column(String(200), unique=True)
+    html_url: Mapped[str] = mapped_column(String(500))
+    default_branch: Mapped[str] = mapped_column(String(200))
+    visibility: Mapped[str] = mapped_column(String(20))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    added_by: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
