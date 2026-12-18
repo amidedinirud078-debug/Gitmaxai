@@ -1,6 +1,6 @@
 import pytest
 
-from backend.app.services.ai_provider import (
+from app.services.ai_provider import (
     OpenAICompatibleProvider,
     ProviderConfig,
     ProviderError,
