@@ -1,4 +1,6 @@
+from datetime import datetime
 from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
@@ -13,16 +15,7 @@ class LoginIn(RegisterIn):
 
 class TokenOut(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
-
-
-class RefreshIn(BaseModel):
-    refresh_token: str = Field(min_length=32, max_length=256)
-
-
-class RoleUpdateIn(BaseModel):
-    role: Literal["user", "super_admin"]
 
 
 class UserOut(BaseModel):
@@ -30,6 +23,18 @@ class UserOut(BaseModel):
     id: int
     email: EmailStr
     role: str
+
+
+class SessionOut(BaseModel):
+    id: str
+    created_at: datetime
+    expires_at: datetime
+    refresh_expires_at: datetime
+    is_current: bool
+
+
+class RoleUpdateIn(BaseModel):
+    role: Literal["user", "super_admin"]
 
 
 class ProjectIn(BaseModel):
