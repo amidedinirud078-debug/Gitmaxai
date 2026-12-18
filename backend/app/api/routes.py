@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..models import AuthSession, User, Project, RepositorySubmission, GithubConnection, GithubOAuthState, GlobalRepository, RepositoryIndex, RepositoryFile, RepositoryChunk, KnowledgeDocument, KnowledgeChunk
-from ..schemas import RegisterIn, LoginIn, TokenOut, RoleUpdateIn, UserOut, SessionOut, ProjectIn, ProjectOut, RepositoryAnalyzeIn, RepositorySubmissionOut, GitHubOAuthStartOut, GitHubConnectionOut, GlobalRepositoryIn, GlobalRepositoryOut, RepositoryIndexDetailOut, RepositoryIndexOut, RepositoryFileOut, RepositorySearchResultOut, KnowledgeDocumentIn, KnowledgeDocumentOut, KnowledgeSearchResultOut
+from ..schemas import RegisterIn, LoginIn, TokenOut, RoleUpdateIn, UserOut, SessionOut, ProjectIn, ProjectOut, RepositoryAnalyzeIn, RepositorySubmissionOut, GitHubOAuthStartOut, GitHubConnectionOut, GlobalRepositoryIn, GlobalRepositoryOut, RepositoryIndexDetailOut, RepositoryIndexOut, RepositoryFileOut, RepositorySearchResultOut, KnowledgeDocumentIn, KnowledgeDocumentOut, KnowledgeDocumentDetailOut, KnowledgeSearchResultOut
 from ..security import hash_password, verify_password, create_access_token, decode_access_token
 from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
@@ -933,6 +933,68 @@ async def delete_user_knowledge(
     document = result.scalar_one_or_none()
     if document is None:
         raise HTTPException(404, "Knowledge document not found")
+    await db.delete(document)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@api_router.get("/knowledge/{document_id}", response_model=KnowledgeDocumentDetailOut)
+async def get_knowledge_document(
+    document_id: int,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(KnowledgeDocument).where(
+        KnowledgeDocument.id == document_id,
+        ((KnowledgeDocument.visibility == "global") | (KnowledgeDocument.owner_id == user.id)),
+    ))
+    document = result.scalar_one_or_none()
+    if document is None:
+        raise HTTPException(404, "Knowledge document not found")
+    return document
+
+
+@api_router.patch("/admin/knowledge/{document_id}", response_model=KnowledgeDocumentOut)
+async def admin_update_global_knowledge(
+    document_id: int,
+    payload: KnowledgeDocumentIn,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if payload.project_id is not None:
+        raise HTTPException(422, "Global knowledge cannot be attached to a user project")
+    result = await db.execute(select(KnowledgeDocument).where(
+        KnowledgeDocument.id == document_id, KnowledgeDocument.visibility == "global"
+    ))
+    document = result.scalar_one_or_none()
+    if document is None:
+        raise HTTPException(404, "Global knowledge document not found")
+    document.title = payload.title.strip()
+    document.content = payload.content.strip()
+    document.source_type = payload.source_type
+    document.source_ref = payload.source_ref
+    document.updated_at = datetime.now(timezone.utc)
+    await db.execute(delete(KnowledgeChunk).where(KnowledgeChunk.document_id == document.id))
+    for index, chunk_text in enumerate(_knowledge_chunks(document.content)):
+        db.add(KnowledgeChunk(document_id=document.id, owner_id=document.owner_id,
+                              chunk_index=index, content=chunk_text))
+    await db.commit()
+    await db.refresh(document)
+    return document
+
+
+@api_router.delete("/admin/knowledge/{document_id}", status_code=204)
+async def admin_delete_global_knowledge(
+    document_id: int,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(KnowledgeDocument).where(
+        KnowledgeDocument.id == document_id, KnowledgeDocument.visibility == "global"
+    ))
+    document = result.scalar_one_or_none()
+    if document is None:
+        raise HTTPException(404, "Global knowledge document not found")
     await db.delete(document)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
