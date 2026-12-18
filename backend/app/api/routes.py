@@ -15,7 +15,7 @@ from ..security import hash_password, verify_password, create_access_token, deco
 from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
 from ..services.github_inspector import inspect_public_repo
-from ..services.github_oauth import new_oauth_state, authorization_url, exchange_code, github_user, get_repository
+from ..services.github_oauth import new_oauth_state, authorization_url, exchange_code, github_user, get_repository, revoke_token
 from ..services.github_crypto import encrypt_token, decrypt_token
 from ..services.ai_provider import get_ai_provider
 
@@ -436,6 +436,7 @@ async def admin_github_disconnect(
 ):
     connection = await _primary_github_connection(db)
     if connection is not None:
+        await revoke_token(decrypt_token(connection.encrypted_access_token))
         await db.delete(connection)
         await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
