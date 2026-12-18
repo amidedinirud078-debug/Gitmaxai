@@ -124,3 +124,32 @@ class RepositorySearchResultOut(BaseModel):
     language: str | None
     chunk_index: int
     excerpt: str
+
+
+class KnowledgeDocumentIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=50000)
+    project_id: int | None = None
+    source_type: Literal["manual", "note", "document", "repository"] = "manual"
+    source_ref: str | None = Field(default=None, max_length=500)
+
+
+class KnowledgeDocumentOut(BaseModel):
+    id: int
+    title: str
+    visibility: str
+    project_id: int | None
+    source_type: str
+    source_ref: str | None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class KnowledgeSearchResultOut(BaseModel):
+    document_id: int
+    title: str
+    visibility: str
+    project_id: int | None
+    excerpt: str
