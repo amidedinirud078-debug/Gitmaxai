@@ -1,3 +1,4 @@
+import re
 import secrets
 from urllib.parse import urlencode
 
@@ -18,6 +19,8 @@ def new_oauth_state() -> str:
 def authorization_url(state: str) -> str:
     if not settings.github_client_id or not settings.github_client_secret or not settings.github_redirect_uri:
         raise HTTPException(503, "GitHub OAuth is not configured by the Super Admin")
+    if settings.app_env.lower() in {"production", "prod"} and not settings.github_redirect_uri.startswith("https://"):
+        raise HTTPException(503, "Production GitHub OAuth redirect URI must use HTTPS")
     return GITHUB_AUTHORIZE_URL + "?" + urlencode({
         "client_id": settings.github_client_id,
         "redirect_uri": settings.github_redirect_uri,
@@ -69,7 +72,7 @@ async def github_user(access_token: str) -> dict:
 
 async def get_repository(full_name: str, access_token: str) -> dict:
     parts = full_name.split("/")
-    if len(parts) != 2 or any(not part or part in {".", ".."} for part in parts):
+    if len(parts) != 2 or any(not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part in {".", ".."} for part in parts):
         raise HTTPException(422, "Repository must use owner/repository format")
     owner, repo = parts
     async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
