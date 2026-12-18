@@ -19,6 +19,6 @@
 - Repository index, file and chunk tables each carry owner_id and have PostgreSQL ENABLE/FORCE ROW LEVEL SECURITY policies matching the validated transaction-local tenant ID. API queries also filter by owner_id and verify the parent submission belongs to the caller.
 - User workspace indexing accepts canonical public GitHub repository URLs only; it does not use the Super Admin primary GitHub credential or expose private/global repositories.
 - The scanner skips generated/vendor directories, lockfiles, binary files, oversized files, environment files, key material and likely secret/credential directories. It redacts common credential assignments, GitHub tokens, AWS access keys and PEM private-key blocks before storing text chunks. This heuristic reduces accidental secret retention but is not a guarantee that all secrets are detected.
-- Current indexing limits: at most 10,000 tree entries, 100 files, 256 KiB per file, 8 MiB total source bytes and 2,000 chunks per repository index.
+- Current indexing limits: at most 20 MiB compressed archive, 10,000 archive entries, 100 files, 256 KiB per file, 8 MiB total source bytes and 2,000 chunks per repository index.
 - No user repository code is executed by the web process.
 - Remaining pre-production controls: HTTPS-only deployment, rate limits, email verification, account recovery, audit logging, CSP, dependency scanning, token rotation/revocation monitoring, full end-to-end browser tests and backup/restore drills.
