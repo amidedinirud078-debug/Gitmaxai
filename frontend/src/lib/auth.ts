@@ -26,7 +26,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed (${response.status})`);
+    throw new Error(`HTTP ${response.status}: ${body.detail ?? "Request failed"}`);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -79,7 +79,7 @@ export async function authenticatedFetch<T>(path: string, init: RequestInit = {}
   try {
     return await request<T>(path, init);
   } catch (error) {
-    if (error instanceof Error && error.message.includes("(401)") && await refreshAccessToken()) {
+    if (error instanceof Error && error.message.includes("401") && await refreshAccessToken()) {
       return request<T>(path, init);
     }
     throw error;
