@@ -59,6 +59,12 @@ async def test_admin_github_oauth_and_global_catalog_are_admin_only(monkeypatch)
     monkeypatch.setattr("app.api.routes.exchange_code", fake_exchange_code)
     monkeypatch.setattr("app.api.routes.github_user", fake_github_user)
     monkeypatch.setattr("app.api.routes.get_repository", fake_get_repository)
+    revoked = []
+
+    async def fake_revoke_token(token):
+        revoked.append(token)
+
+    monkeypatch.setattr("app.api.routes.revoke_token", fake_revoke_token)
 
     async def fake_inspect_public_repo(url):
         assert url == "https://github.com/example/public-demo"
@@ -190,6 +196,7 @@ async def test_admin_github_oauth_and_global_catalog_are_admin_only(monkeypatch)
                 headers=admin_headers,
             )
             assert disconnected.status_code == 204
+            assert revoked == ["github-secret-token"]
             final_status = await client.get("/api/v1/admin/github/connection", headers=admin_headers)
             assert final_status.json() == {"connected": False, "github_login": None, "scopes": []}
     finally:
