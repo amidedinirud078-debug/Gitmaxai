@@ -371,11 +371,17 @@ async def admin_github_callback(
     )
     state_row = result.scalar_one_or_none()
     now = datetime.now(timezone.utc)
-    if state_row is None or state_row.consumed_at is not None or state_row.expires_at <= now:
+    expires_at = state_row.expires_at if state_row is not None else None
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if state_row is None or state_row.consumed_at is not None or expires_at <= now:
         raise HTTPException(400, "GitHub OAuth state is invalid, expired, or already used")
     initiated_by = state_row.initiated_by
     state_row.consumed_at = now
     await db.commit()
+    initiator = await db.get(User, initiated_by)
+    if initiator is None or initiator.role != "super_admin":
+        raise HTTPException(403, "The Super Admin who initiated GitHub OAuth is no longer authorized")
 
     token_data = await exchange_code(code)
     token = token_data["access_token"]
