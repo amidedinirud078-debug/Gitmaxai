@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     ai_base_url: str = ""
     ai_api_key: str = ""
     ai_model: str = ""
+    ai_providers_json: str = ""
+    ai_routing_allow_paid: bool = False
     refresh_cookie_name: str = "opbrain_refresh"
     github_client_id: str = ""
     github_client_secret: str = ""

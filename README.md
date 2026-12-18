@@ -30,6 +30,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Phase 6 source indexing and lexical search; 20 backend tests, PostgreSQL RLS/migration checks and frontend production build passed in CI
 - [x] Phase 7 knowledge foundation: Super Admin global publishing, private user/project knowledge, lexical retrieval, PostgreSQL RLS and chat context integration (CI verification pending)
 - [ ] Embeddings, semantic search, background indexing workers and per-user private-repository OAuth
+- [x] Phase 8 provider routing foundation: free-first provider registry, task-aware ordering, OpenAI-compatible local/API adapters, bounded retries, automatic fallback and paid-provider opt-in gate (CI verification pending)
 - [ ] Background workers, sandbox execution, pgvector RAG and full admin UI
 
 See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/ADMIN_BOOTSTRAP.md](docs/ADMIN_BOOTSTRAP.md), and [docs/GITHUB_OAUTH_SETUP.md](docs/GITHUB_OAUTH_SETUP.md) and [docs/REPOSITORY_INDEXING.md](docs/REPOSITORY_INDEXING.md).
