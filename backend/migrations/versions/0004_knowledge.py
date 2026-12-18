@@ -80,9 +80,21 @@ def upgrade() -> None:
         op.execute(sa.text("""
             CREATE POLICY knowledge_chunks_write ON knowledge_chunks
             FOR ALL
-            USING (owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer)
-            WITH CHECK (
+            USING (
                 owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer
+                OR (
+                    current_setting('app.is_super_admin', true) = 'true'
+                    AND EXISTS (
+                        SELECT 1 FROM knowledge_documents d
+                        WHERE d.id = knowledge_chunks.document_id AND d.visibility = 'global'
+                    )
+                )
+            )
+            WITH CHECK (
+                (
+                    owner_id = NULLIF(current_setting('app.current_user_id', true), '')::integer
+                    OR current_setting('app.is_super_admin', true) = 'true'
+                )
                 AND EXISTS (
                     SELECT 1 FROM knowledge_documents d
                     WHERE d.id = knowledge_chunks.document_id AND d.owner_id = knowledge_chunks.owner_id
