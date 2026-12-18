@@ -82,7 +82,7 @@ def _load_provider_configs() -> list[ProviderConfig]:
     elif settings.ai_base_url and settings.ai_model:
         configs.append(ProviderConfig(
             id="legacy-openai-compatible", base_url=settings.ai_base_url.rstrip("/"),
-            model=settings.ai_model, kind="free", api_key=settings.ai_api_key,
+            model=settings.ai_model, kind="paid", api_key=settings.ai_api_key,
             priority=100, enabled=True, timeout_seconds=60, max_retries=0,
         ))
 
@@ -129,7 +129,7 @@ class OpenAICompatibleProvider:
     def _ordered(self, task: str) -> list[ProviderConfig]:
         candidates = [item for item in self.providers if self._eligible(item)]
         return sorted(candidates, key=lambda item: (
-            0 if not item.tasks or task in item.tasks else 1,
+            0 if task in item.tasks else (1 if item.tasks else 2),
             item.priority, 0 if item.kind == "local" else 1, item.id,
         ))
 
