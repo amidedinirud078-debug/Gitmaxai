@@ -15,7 +15,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] Public GitHub repository metadata inspector; private URL access rejected
 - [x] Optional server-side OpenAI-compatible provider adapter
 - [x] Agent planning interface (does not execute generated code)
-- [x] Initial unit tests and GitHub Actions workflow
+- [x] Unit and API integration tests for registration, login, authenticated profile, project ownership isolation and admin boundary\n- [x] GitHub Actions checks for backend compilation/tests and frontend production build
 - [ ] Production OAuth, session revocation/refresh, background workers, sandbox execution, pgvector RAG, full admin UI
 - [ ] PostgreSQL migrations/RLS, integration tests and production deployment
 
