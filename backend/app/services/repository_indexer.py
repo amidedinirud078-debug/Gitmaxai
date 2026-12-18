@@ -66,6 +66,8 @@ def _safe_source_path(path: str) -> bool:
     parts = normalized.split("/")
     if any(part.lower() in _SKIP_DIRS for part in parts):
         return False
+    if any(part.lower() in {"secrets", "credentials", "private", "keys"} for part in parts[:-1]):
+        return False
     name = parts[-1].lower()
     if name in _SKIP_FILES or name.startswith(".env"):
         return False
@@ -76,6 +78,23 @@ def _safe_source_path(path: str) -> bool:
     if name in _SPECIAL_FILES:
         return True
     return "." in name and "." + name.rsplit(".", 1)[-1] in _TEXT_EXTENSIONS
+
+
+def _redact_sensitive_content(content: str) -> str:
+    content = re.sub(
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+        "[REDACTED PRIVATE KEY]",
+        content,
+        flags=re.DOTALL,
+    )
+    content = re.sub(r"\\bgh[pousr]_[A-Za-z0-9_]{20,}\\b", "[REDACTED GITHUB TOKEN]", content)
+    content = re.sub(r"\\bAKIA[A-Z0-9]{16}\\b", "[REDACTED AWS ACCESS KEY]", content)
+    content = re.sub(
+        r"(?i)\\b(?:api[_-]?key|client[_-]?secret|password|access[_-]?token|refresh[_-]?token|private[_-]?key|secret[_-]?key)\\b\\s*[:=]\\s*[^\\r\\n]+",
+        "[REDACTED POSSIBLE SECRET ASSIGNMENT]",
+        content,
+    )
+    return content
 
 
 def _language_for(path: str) -> str:
@@ -186,6 +205,7 @@ async def index_public_repository(raw_url: str) -> dict:
                 continue
             if "\x00" in content:
                 continue
+            content = _redact_sensitive_content(content)
             chunks = chunk_text(content)
             remaining = MAX_CHUNKS - total_chunks
             chunks = chunks[:remaining]
