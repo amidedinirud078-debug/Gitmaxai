@@ -1,0 +1,24 @@
+# Implementation roadmap
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1 | Repository inspection and architecture | Scaffolded |
+| 2 | Project foundation | Foundation committed; runtime verification pending |
+| 3 | Authentication and RBAC | Basic password auth/JWT + admin dependency; production session lifecycle pending |
+| 4 | Database and tenant isolation | Basic owner-scoped models/routes; PostgreSQL migrations/RLS pending |
+| 5 | GitHub integration | Public metadata inspector only; admin OAuth pending |
+| 6 | Repository intelligence | Pending |
+| 7 | Global/user/session knowledge | Pending |
+| 8 | AI routing | Single OpenAI-compatible adapter; routing/fallback pending |
+| 9 | Chat and memory | Basic provider chat endpoint; persistence/memory pending |
+| 10 | Engineering agents | Agent planning interface only; execution pending |
+| 11 | Execution sandbox | Disabled; isolated runner required |
+| 12 | Tests and security | Initial unit tests; full suite pending |
+| 13 | Admin dashboard | API overview only; UI pending |
+| 14 | User dashboard | Initial responsive shell; project UI pending |
+| 15 | Versioned API | Initial endpoints |
+| 16 | Cloudflare deployment | Documentation/config example only |
+| 17 | End-to-end testing | Pending |
+| 18 | Production hardening | Pending |
+
+Never mark a phase complete based only on files existing. Require tests, security review and deployment evidence appropriate to that phase.
