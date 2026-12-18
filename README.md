@@ -17,7 +17,7 @@ Autonomous AI Software Engineering Platform — modular, security-first, free-ti
 - [x] PostgreSQL RLS policies for projects and repository submissions
 - [x] Transaction-local tenant context installed after session validation
 - [x] Public GitHub repository metadata inspector with strict canonical URL validation; private URL access rejected
-- [x] Super Admin-only GitHub OAuth flow with single-use state and encrypted primary token storage
+- [x] Super Admin-only GitHub OAuth flow with single-use state, encrypted primary token storage and GitHub grant revocation (CI-verified)
 - [x] Super Admin global repository catalog for public/private repositories, with upstream token revocation on disconnect
 - [x] Per-user public repository submissions and owner-scoped submission history
 - [x] Optional server-side OpenAI-compatible provider adapter
