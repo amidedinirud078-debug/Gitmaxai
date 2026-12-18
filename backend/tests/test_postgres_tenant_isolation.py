@@ -1,10 +1,19 @@
+import hashlib
 import os
+import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from app.database import SessionLocal
+from app.main import app
+from app.models import AuthSession, User
+from app.security import create_access_token
 
 
 @pytest.mark.asyncio
@@ -59,6 +68,14 @@ async def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
                 text("SELECT id FROM repository_submissions WHERE owner_id = :owner"),
                 {"owner": user_a},
             )).all() == []
+            assert (await connection.execute(
+                text("UPDATE projects SET name = 'tampered' WHERE id = :project_id RETURNING id"),
+                {"project_id": project_id},
+            )).all() == []
+            assert (await connection.execute(
+                text("DELETE FROM projects WHERE id = :project_id RETURNING id"),
+                {"project_id": project_id},
+            )).all() == []
 
         async with engine.connect() as connection:
             transaction = await connection.begin()
@@ -73,5 +90,50 @@ async def test_postgres_rls_blocks_cross_tenant_reads_and_writes():
                     {"owner": user_a},
                 )
             await transaction.rollback()
+
+        # Exercise the real FastAPI dependency: a validated session installs the
+        # transaction-local tenant ID before project queries reach PostgreSQL.
+        now = datetime.now(timezone.utc)
+        async with SessionLocal() as db:
+            db_user_a = User(email=f"api-a-{suffix}@example.test", password_hash="test-hash", role="user")
+            db_user_b = User(email=f"api-b-{suffix}@example.test", password_hash="test-hash", role="user")
+            db.add_all([db_user_a, db_user_b])
+            await db.flush()
+            session_a = AuthSession(
+                id=secrets.token_urlsafe(32), user_id=db_user_a.id,
+                refresh_token_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+                expires_at=now + timedelta(minutes=30),
+                refresh_expires_at=now + timedelta(days=1),
+            )
+            session_b = AuthSession(
+                id=secrets.token_urlsafe(32), user_id=db_user_b.id,
+                refresh_token_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest(),
+                expires_at=now + timedelta(minutes=30),
+                refresh_expires_at=now + timedelta(days=1),
+            )
+            db.add_all([session_a, session_b])
+            await db.commit()
+            token_a = create_access_token(db_user_a.id, db_user_a.role, session_a.id)
+            token_b = create_access_token(db_user_b.id, db_user_b.role, session_b.id)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            created = await client.post(
+                "/api/v1/projects",
+                headers={"Authorization": f"Bearer {token_a}"},
+                json={"name": "API private project", "description": "tenant A"},
+            )
+            assert created.status_code == 201
+            project_id = created.json()["id"]
+            other_tenant = await client.get(
+                "/api/v1/projects",
+                headers={"Authorization": f"Bearer {token_b}"},
+            )
+            assert other_tenant.status_code == 200
+            assert other_tenant.json() == []
+            cross_delete = await client.delete(
+                f"/api/v1/projects/{project_id}",
+                headers={"Authorization": f"Bearer {token_b}"},
+            )
+            assert cross_delete.status_code == 404
     finally:
         await engine.dispose()
