@@ -1,0 +1,4 @@
+name = "opbrain-ai-web"
+compatibility_date = "2026-12-01"
+# Configure the OpenNext Cloudflare adapter before deployment.
+# Never put secrets in this file.
