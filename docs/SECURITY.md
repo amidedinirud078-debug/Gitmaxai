@@ -8,8 +8,11 @@
 - Production configuration rejects the built-in development secret and requires a secret of at least 32 characters.
 - Registration always creates role=user. Super Admin bootstrap is out-of-band; public registration cannot grant admin.
 - Admin endpoints check the current database role, not the role claim in a token.
-- Project queries filter by owner_id.
+- Project and repository submission queries filter by owner_id.
+- PostgreSQL additionally enables and forces RLS on projects and repository_submissions. Both read/write policies require owner_id to match the transaction-local app.current_user_id setting; absent context denies access. The API sets this value only after validating the JWT and live AuthSession, and the setting expires with the transaction.
+- Use a dedicated non-superuser, non-BYPASSRLS database role for the API. Database owner/superuser roles bypass PostgreSQL RLS and must not be used by the public runtime.
+- AuthSession access is owner-scoped in application queries; no session listing API accepts arbitrary user IDs.
 - GitHub inspection only accepts strict HTTPS github.com owner/repository paths and rejects private repositories.
 - AI keys and primary GitHub tokens are server-side environment secrets only.
 - No user repository code is executed by the web process.
-- Remaining pre-production controls: HTTPS-only deployment, rate limits, email verification, account recovery, audit logging, CSP, dependency scanning, production database migrations and end-to-end browser tests.
+- Remaining pre-production controls: HTTPS-only deployment, rate limits, email verification, account recovery, audit logging, CSP, dependency scanning, full production migrations and end-to-end browser tests.
