@@ -70,7 +70,7 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 revision = (await connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 )).scalar_one()
-                assert revision == "0003_repository_indexing"
+                assert revision == "0004_knowledge"
                 indexes = (await connection.execute(
                     text("SELECT name FROM sqlite_master WHERE type='index'")
                 )).scalars().all()
@@ -85,6 +85,8 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 assert "repository_indexes" in tables
                 assert "repository_files" in tables
                 assert "repository_chunks" in tables
+                assert "knowledge_documents" in tables
+                assert "knowledge_chunks" in tables
         finally:
             await verify_engine.dispose()
     finally:
