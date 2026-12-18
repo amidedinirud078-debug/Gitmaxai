@@ -5,7 +5,7 @@
 | 1 | Repository inspection and architecture | Scaffolded |
 | 2 | Project foundation | Complete — backend integration tests and frontend production build passed in GitHub Actions |
 | 3 | Authentication and RBAC | Complete — session-bound access tokens, HttpOnly refresh-cookie rotation, session listing/revocation, logout-all, production secret/origin validation, browser auth client, Super Admin role controls and CI tests passed |
-| 4 | Database and tenant isolation | In progress — Alembic baseline migration, PostgreSQL async driver, transaction-local tenant context and PostgreSQL RLS for projects/repository submissions added; migration and RLS CI verification running |
+| 4 | Database and tenant isolation | Complete — Alembic migration/adoption, PostgreSQL async driver, transaction-local tenant context, PostgreSQL RLS for projects/repository submissions, least-privilege DB role and cross-tenant read/write tests passed in CI |
 | 5 | GitHub integration | Public metadata inspector only; admin OAuth pending |
 | 6 | Repository intelligence | Pending |
 | 7 | Global/user/session knowledge | Pending |
