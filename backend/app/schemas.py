@@ -87,3 +87,40 @@ class GlobalRepositoryOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class RepositoryFileOut(BaseModel):
+    id: int
+    path: str
+    language: str | None
+    size: int
+    chunk_count: int
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RepositoryIndexOut(BaseModel):
+    id: int
+    submission_id: int
+    commit_sha: str
+    default_branch: str
+    status: str
+    file_count: int
+    chunk_count: int
+    total_bytes: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RepositoryIndexDetailOut(BaseModel):
+    index: RepositoryIndexOut
+    files: list[RepositoryFileOut]
+    notice: str
+
+
+class RepositorySearchResultOut(BaseModel):
+    path: str
+    language: str | None
+    chunk_index: int
+    excerpt: str
