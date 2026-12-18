@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -8,12 +9,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
-from ..models import AuthSession, User, Project, RepositorySubmission
-from ..schemas import RegisterIn, LoginIn, TokenOut, RoleUpdateIn, UserOut, SessionOut, ProjectIn, ProjectOut
+from ..models import AuthSession, User, Project, RepositorySubmission, GithubConnection, GithubOAuthState, GlobalRepository
+from ..schemas import RegisterIn, LoginIn, TokenOut, RoleUpdateIn, UserOut, SessionOut, ProjectIn, ProjectOut, RepositoryAnalyzeIn, RepositorySubmissionOut, GitHubOAuthStartOut, GitHubConnectionOut, GlobalRepositoryIn, GlobalRepositoryOut
 from ..security import hash_password, verify_password, create_access_token, decode_access_token
 from ..dependencies import bearer, current_user, require_admin
 from ..config import settings
 from ..services.github_inspector import inspect_public_repo
+from ..services.github_oauth import new_oauth_state, authorization_url, exchange_code, github_user, get_repository
+from ..services.github_crypto import encrypt_token, decrypt_token
 from ..services.ai_provider import get_ai_provider
 
 api_router = APIRouter()
@@ -272,12 +275,225 @@ async def delete_project(project_id: int, user: User = Depends(current_user), db
 
 
 @api_router.post("/repositories/analyze")
-async def analyze_repository(payload: dict, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
-    url = str(payload.get("url", ""))
-    info = await inspect_public_repo(url)
-    db.add(RepositorySubmission(owner_id=user.id, url=url, status="analyzed", summary=info.get("summary", "")))
+async def analyze_repository(
+    payload: RepositoryAnalyzeIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    info = await inspect_public_repo(payload.url)
+    db.add(RepositorySubmission(
+        owner_id=user.id,
+        url=info["html_url"],
+        status="analyzed",
+        summary=info.get("summary", ""),
+    ))
     await db.commit()
-    return {"repository": info, "notice": "Metadata only; source indexing is not yet enabled."}
+    return {"repository": info, "notice": "Public metadata only; source indexing is not yet enabled."}
+
+
+@api_router.get("/repositories", response_model=list[RepositorySubmissionOut])
+async def list_repository_submissions(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(RepositorySubmission)
+        .where(RepositorySubmission.owner_id == user.id)
+        .order_by(RepositorySubmission.created_at.desc())
+    )
+    return list(result.scalars().all())
+
+
+async def _primary_github_connection(db: AsyncSession) -> GithubConnection | None:
+    result = await db.execute(
+        select(GithubConnection).where(GithubConnection.id == "primary")
+    )
+    return result.scalar_one_or_none()
+
+
+@api_router.get("/admin/github/connect", response_model=GitHubOAuthStartOut)
+async def admin_github_connect(
+    response: Response,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    if not settings.github_token_encryption_key:
+        raise HTTPException(503, "GITHUB_TOKEN_ENCRYPTION_KEY is not configured")
+    try:
+        encrypt_token("configuration-check")
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    state = new_oauth_state()
+    db.add(GithubOAuthState(
+        id=secrets.token_urlsafe(32),
+        state_hash=_token_hash(state),
+        initiated_by=admin.id,
+        expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+    ))
+    await db.commit()
+    response.set_cookie(
+        key="opbrain_github_oauth_state",
+        value=state,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+        path="/api/v1/admin/github",
+        max_age=600,
+    )
+    return GitHubOAuthStartOut(authorization_url=authorization_url(state))
+
+
+@api_router.get("/admin/github/callback")
+async def admin_github_callback(
+    request: Request,
+    response: Response,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    state_cookie: str | None = Cookie(default=None, alias="opbrain_github_oauth_state"),
+    db: AsyncSession = Depends(get_db),
+):
+    response.delete_cookie(
+        key="opbrain_github_oauth_state",
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="lax",
+        path="/api/v1/admin/github",
+    )
+    if error:
+        raise HTTPException(400, "GitHub authorization was cancelled or denied")
+    if not code or not state or not state_cookie or not hmac.compare_digest(state, state_cookie):
+        raise HTTPException(400, "GitHub OAuth state validation failed")
+    result = await db.execute(
+        select(GithubOAuthState)
+        .where(GithubOAuthState.state_hash == _token_hash(state))
+        .with_for_update()
+    )
+    state_row = result.scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if state_row is None or state_row.consumed_at is not None or state_row.expires_at <= now:
+        raise HTTPException(400, "GitHub OAuth state is invalid, expired, or already used")
+    initiated_by = state_row.initiated_by
+    state_row.consumed_at = now
+    await db.commit()
+
+    token_data = await exchange_code(code)
+    token = token_data["access_token"]
+    profile = await github_user(token)
+    expected_login = settings.github_expected_login.strip()
+    if expected_login and profile["login"].casefold() != expected_login.casefold():
+        raise HTTPException(403, "This GitHub account is not the configured Super Admin integration account")
+    scopes = [scope.strip() for scope in str(token_data.get("scope", "")).split(",") if scope.strip()]
+    if "repo" not in scopes:
+        raise HTTPException(403, "GitHub authorization must include the repo scope")
+    connection = await _primary_github_connection(db)
+    if connection is None:
+        connection = GithubConnection(
+            id="primary",
+            connected_by=initiated_by,
+            github_user_id=int(profile["id"]),
+            github_login=profile["login"],
+            encrypted_access_token=encrypt_token(token),
+            scopes=",".join(scopes),
+        )
+        db.add(connection)
+    else:
+        connection.connected_by = initiated_by
+        connection.github_user_id = int(profile["id"])
+        connection.github_login = profile["login"]
+        connection.encrypted_access_token = encrypt_token(token)
+        connection.scopes = ",".join(scopes)
+        connection.updated_at = now
+    await db.commit()
+    return {"connected": True, "github_login": connection.github_login, "scopes": scopes}
+
+
+@api_router.get("/admin/github/connection", response_model=GitHubConnectionOut)
+async def admin_github_connection(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    connection = await _primary_github_connection(db)
+    if connection is None:
+        return GitHubConnectionOut(connected=False)
+    return GitHubConnectionOut(
+        connected=True,
+        github_login=connection.github_login,
+        scopes=[scope for scope in connection.scopes.split(",") if scope],
+    )
+
+
+@api_router.delete("/admin/github/connection", status_code=204)
+async def admin_github_disconnect(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    connection = await _primary_github_connection(db)
+    if connection is not None:
+        await db.delete(connection)
+        await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@api_router.get("/admin/github/repositories", response_model=list[GlobalRepositoryOut])
+async def admin_list_global_repositories(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(GlobalRepository).order_by(GlobalRepository.full_name.asc())
+    )
+    return list(result.scalars().all())
+
+
+@api_router.post("/admin/github/repositories", response_model=GlobalRepositoryOut, status_code=201)
+async def admin_add_global_repository(
+    payload: GlobalRepositoryIn,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    connection = await _primary_github_connection(db)
+    if connection is None:
+        raise HTTPException(409, "Connect the Super Admin GitHub account first")
+    existing = await db.execute(
+        select(GlobalRepository).where(
+            func.lower(GlobalRepository.full_name) == payload.full_name.lower()
+        )
+    )
+    if existing.scalar_one_or_none():
+        raise HTTPException(409, "Repository is already in the global catalog")
+    token = decrypt_token(connection.encrypted_access_token)
+    info = await get_repository(payload.full_name, token)
+    visibility = "private" if info.get("private") else "public"
+    repository = GlobalRepository(
+        full_name=info["full_name"],
+        html_url=info["html_url"],
+        default_branch=info.get("default_branch") or "main",
+        visibility=visibility,
+        description=info.get("description"),
+        added_by=admin.id,
+    )
+    db.add(repository)
+    await db.commit()
+    await db.refresh(repository)
+    return repository
+
+
+@api_router.delete("/admin/github/repositories/{repository_id}", status_code=204)
+async def admin_remove_global_repository(
+    repository_id: int,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(GlobalRepository).where(GlobalRepository.id == repository_id)
+    )
+    repository = result.scalar_one_or_none()
+    if repository is None:
+        raise HTTPException(404, "Global repository not found")
+    await db.delete(repository)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @api_router.post("/chat")
