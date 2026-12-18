@@ -3,7 +3,7 @@
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Repository inspection and architecture | Scaffolded |
-| 2 | Project foundation | Foundation committed; runtime verification pending |
+| 2 | Project foundation | Complete — backend integration tests and frontend production build passed in GitHub Actions |
 | 3 | Authentication and RBAC | Basic password auth/JWT + admin dependency; production session lifecycle pending |
 | 4 | Database and tenant isolation | Basic owner-scoped models/routes; PostgreSQL migrations/RLS pending |
 | 5 | GitHub integration | Public metadata inspector only; admin OAuth pending |
