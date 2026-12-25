@@ -1,77 +1,48 @@
-# Render Blueprint — OPBRAIN AI platform
-# Secrets are set in the Render Dashboard or created by Render; never commit real values.
+# Render Blueprint — Gitmaxai Free-first deployment
+# No paid resources. Database is external because this workspace already has
+# its one active Render Free Postgres instance; do not reuse that unrelated DB.
 services:
   - type: web
-    name: opbrain-api
+    name: gitmaxai-api
     runtime: python
+    region: singapore
     rootDir: backend
-    plan: starter
-    buildCommand: pip install -r requirements.txt
-    preDeployCommand: alembic upgrade head
+    plan: free
+    buildCommand: pip install -r requirements.txt && alembic upgrade head
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers
     healthCheckPath: /api/v1/health
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     envVars:
       - key: APP_ENV
         value: production
       - key: APP_SECRET_KEY
         generateValue: true
-      - key: ENCRYPTION_KEY
-        sync: false
       - key: DATABASE_URL
-        fromDatabase:
-          name: opbrain-db
-          property: connectionString
+        sync: false
       - key: APP_BASE_URL
-        sync: false
+        value: https://gitmaxai-web.onrender.com
       - key: CORS_ORIGINS
-        sync: false
-      - key: AI_DEFAULT_PROVIDER
-        value: openai-compatible
-      - key: AI_GATEWAY_BASE_URL
-        sync: false
-      - key: AI_GATEWAY_API_KEY
-        sync: false
-      - key: AI_DEFAULT_MODEL
-        sync: false
-      - key: AI_MODELS
-        sync: false
-      - key: GITHUB_APP_ID
-        sync: false
-      - key: GITHUB_APP_SLUG
-        sync: false
-      - key: GITHUB_PRIVATE_KEY
-        sync: false
-      - key: GITHUB_WEBHOOK_SECRET
-        sync: false
+        value: https://gitmaxai-web.onrender.com
       - key: ENABLE_GITHUB_WRITE
-        value: "true"
+        value: "false"
       - key: ENABLE_AGENT_EXECUTION
-        value: "true"
+        value: "false"
       - key: ENABLE_USER_API_KEYS
         value: "false"
-      - key: MAX_AGENT_TASK_SECONDS
-        value: "120"
-      - key: MAX_AGENT_TOOL_CALLS
-        value: "25"
       - key: LOG_LEVEL
         value: INFO
       - key: LOG_REDACTION_ENABLED
         value: "true"
   - type: web
-    name: opbrain-web
+    name: gitmaxai-web
     runtime: node
+    region: singapore
     rootDir: frontend
-    plan: starter
+    plan: free
     buildCommand: npm install && npm run build
     startCommand: npm run start -- -H 0.0.0.0 -p $PORT
     healthCheckPath: /
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     envVars:
       - key: NEXT_PUBLIC_API_BASE_URL
-        sync: false
-databases:
-  - name: opbrain-db
-    databaseName: opbrain
-    user: opbrain
-    plan: free
+        value: https://gitmaxai-api.onrender.com
