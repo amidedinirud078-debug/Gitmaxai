@@ -51,3 +51,63 @@ All /admin/github endpoints are Super Admin-only except the OAuth callback, whic
 - GET /admin/overview — Super Admin only.
 
 Interactive OpenAPI docs: /docs
+
+## Platform endpoints (added in v1.0)
+
+### Models and chat workspace
+- GET /models — server-configured allowed models, default model and provider status (no secrets).
+- GET /conversations?q=&archived=&limit=&offset= — caller's conversations, newest first.
+- POST /conversations — create a conversation `{title, model}`.
+- GET /conversations/{id} — conversation with messages (owner only).
+- PATCH /conversations/{id} — rename (`title`) and/or archive (`archived`).
+- DELETE /conversations/{id} — delete conversation and messages.
+- POST /chat — send a message `{message, conversation_id?, model?, project_id?, repository_submission_id?, stream?, regenerate?}`. With `stream=true` returns SSE events: `meta`, `delta`, `done`, `cancelled`, `error`. Messages and usage are persisted. `regenerate=true` replaces the last assistant answer.
+- POST /conversations/{id}/cancel — request cancellation of active generation for the conversation.
+- GET /usage?days=30 — caller's request/token/latency/error summary by model.
+
+### Per-user GitHub App
+- GET /integrations/github/connect — start installation; returns `authorization_url` and sets a short-lived state cookie.
+- GET /integrations/github/callback — validate state, verify installation, store encrypted credential, sync repositories.
+- GET /integrations/github/status — configured/connected/account/repository count.
+- POST /integrations/github/sync — refresh authorized repositories from the installation.
+- POST /integrations/github/disconnect — delete repository access, connection and encrypted credential.
+- GET /github/repositories?q= — repositories authorized for the caller's installation.
+- GET /github/repositories/{owner}/{repo}/branches
+- GET /github/repositories/{owner}/{repo}/tree?branch=&path=
+- GET /github/repositories/{owner}/{repo}/file?path=&ref= — blocked for secret/credential paths.
+- GET /github/repositories/{owner}/{repo}/search?q=
+- GET /github/repositories/{owner}/{repo}/pulls?state=open|closed|all
+- GET /github/repositories/{owner}/{repo}/issues?state=open|closed|all
+- POST /github/repositories/{owner}/{repo}/issues — requires `ENABLE_GITHUB_WRITE=true`.
+- POST /github/webhooks — HMAC-SHA256 signature verification (`X-Hub-Signature-256`).
+
+### Coding agent
+- POST /agent/tasks — `{repository, branch, prompt, task_type: edit|inspect, model?}`. Runs planning, inspection, patch proposal, diff and sandbox adapter; never commits.
+- GET /agent/tasks?status=&limit=&offset=
+- GET /agent/tasks/{id} — task with events and file changes (diffs).
+- POST /agent/tasks/{id}/cancel
+- POST /agent/tasks/{id}/approve — `{approve: true|false, note?}`.
+- POST /agent/tasks/{id}/commit — `{commit_message?, idempotency_key}`; requires approval, `ENABLE_GITHUB_WRITE=true`.
+- POST /agent/tasks/{id}/pull-request — `{title?, body?, idempotency_key}`; requires a commit.
+
+### Account, settings and notifications
+- GET/PATCH /profile — display name.
+- GET/PATCH /settings — `language` (en|bn), `theme`, `email_notifications`.
+- GET /notifications?unread_only=&limit=, POST /notifications/{id}/read, POST /notifications/read-all
+- GET /account/export — JSON export without credentials.
+- POST /account/delete — `{password}`; deletes account data.
+- POST /account/change-password — `{current_password, new_password}`; revokes all sessions.
+- POST /api-keys, GET /api-keys, DELETE /api-keys/{id} — feature-flagged (`ENABLE_USER_API_KEYS`); plaintext returned once; use `X-API-Key` header. Scopes: `chat:read`, `chat:write`, `agent:read`.
+
+### Admin (Super Admin only)
+- GET /admin/overview — counts, 7-day usage, system status, flags.
+- GET /admin/users, PATCH /admin/users/{id}/status — `{status: active|suspended}`.
+- PATCH /admin/users/{id}/role — existing role control.
+- GET /admin/usage?days=
+- GET /admin/audit?limit=&action=
+- GET /admin/agent-tasks?limit=
+- GET /admin/providers — provider/model/secret presence booleans only.
+- GET/PATCH /admin/flags — process-local feature flag overrides (durable values come from env vars).
+
+### Health
+- GET /health and GET /system/health — application, database, provider and GitHub configuration status without secrets.

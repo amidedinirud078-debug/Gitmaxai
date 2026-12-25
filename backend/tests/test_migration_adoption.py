@@ -70,7 +70,7 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 revision = (await connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 )).scalar_one()
-                assert revision == "0004_knowledge"
+                assert revision == "0005_platform_core"
                 indexes = (await connection.execute(
                     text("SELECT name FROM sqlite_master WHERE type='index'")
                 )).scalars().all()
@@ -87,6 +87,23 @@ async def test_alembic_adopts_existing_prototype_tables_without_losing_rows(tmp_
                 assert "repository_chunks" in tables
                 assert "knowledge_documents" in tables
                 assert "knowledge_chunks" in tables
+                assert "conversations" in tables
+                assert "messages" in tables
+                assert "user_github_connections" in tables
+                assert "encrypted_credentials" in tables
+                assert "github_repository_access" in tables
+                assert "agent_tasks" in tables
+                assert "agent_task_events" in tables
+                assert "agent_workspaces" in tables
+                assert "agent_file_changes" in tables
+                assert "usage_events" in tables
+                assert "audit_logs" in tables
+                assert "api_keys" in tables
+                assert "user_settings" in tables
+                assert "notifications" in tables
+                user_columns = (await connection.execute(text("PRAGMA table_info(users)"))).all()
+                assert "display_name" in {row[1] for row in user_columns}
+                assert "status" in {row[1] for row in user_columns}
         finally:
             await verify_engine.dispose()
     finally:

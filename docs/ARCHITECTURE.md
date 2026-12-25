@@ -31,3 +31,13 @@
 
 ## Planned extensions
 Semantic/vector retrieval, background indexing workers, incremental refresh, per-user private-repository OAuth, admin approval workflow, audit events, isolated runner and deployment automation remain planned extensions.
+
+## Platform v1.0 modules
+- `backend/app/services/ai_gateway.py`: provider adapter interface + OpenAI-compatible adapter (streaming, timeout, retry, normalized errors, SSRF validation).
+- `backend/app/services/github_app.py`: GitHub App JWT, installation tokens, paginated API calls, rate-limit mapping, branch/tree/file/commit/PR/issue operations, webhook HMAC verification.
+- `backend/app/services/agent_runtime.py`: agent state machine, tool allowlist/budget, JSON patch validation, secret scan, diff generation, workspace persistence.
+- `backend/app/services/sandbox.py`: sandbox adapter interface; disabled implementation.
+- `backend/app/services/telemetry.py`: redacted logging, request IDs, rate limiter, audit helper.
+- `backend/app/api/`: `routes.py` (auth, projects, repository indexing, knowledge), `chat_routes.py`, `github_routes.py`, `agent_routes.py`, `account_routes.py`, `admin_routes.py`.
+- New tables: `conversations`, `messages`, `encrypted_credentials`, `user_github_connections`, `github_repository_access`, `agent_tasks`, `agent_task_events`, `agent_workspaces`, `agent_file_changes`, `usage_events`, `audit_logs`, `api_keys`, `user_settings`, `notifications`.
+- Frontend `frontend/src/app/`: `/` landing, `/login`, `/signup`, `/dashboard`, `/chat`, `/agent`, `/repositories`, `/models`, `/usage`, `/settings`, `/admin`; shared `Shell` layout with English/Bengali strings.

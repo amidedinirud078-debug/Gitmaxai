@@ -6,6 +6,9 @@ export type AuthUser = {
   id: number;
   email: string;
   role: "user" | "super_admin";
+  display_name?: string;
+  status?: string;
+  created_at?: string | null;
 };
 
 type TokenResponse = {
@@ -13,12 +16,14 @@ type TokenResponse = {
   token_type: "bearer";
 };
 
+export const apiUrl = (path: string) => `${API_BASE}/api/v1${path}`;
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Content-Type") && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
-  const response = await fetch(`${API_BASE}/api/v1${path}`, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers,
     credentials: "include",
@@ -26,7 +31,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(`HTTP ${response.status}: ${body.detail ?? "Request failed"}`);
+    const detail = typeof body.detail === "string" ? body.detail : "Request failed";
+    const error = new Error(detail) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -39,6 +47,10 @@ export async function login(email: string, password: string): Promise<AuthUser> 
   });
   accessToken = tokens.access_token;
   return currentUser();
+}
+
+export async function signup(email: string, password: string): Promise<void> {
+  await request("/auth/register", { method: "POST", body: JSON.stringify({ email, password }) });
 }
 
 export async function refreshAccessToken(): Promise<boolean> {
@@ -54,6 +66,22 @@ export async function refreshAccessToken(): Promise<boolean> {
 
 export async function currentUser(): Promise<AuthUser> {
   return request<AuthUser>("/auth/me");
+}
+
+export async function restoreSession(): Promise<AuthUser | null> {
+  if (!accessToken && !(await refreshAccessToken())) return null;
+  try {
+    return await currentUser();
+  } catch {
+    if (await refreshAccessToken()) {
+      try {
+        return await currentUser();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
 }
 
 export async function logout(): Promise<void> {
@@ -79,9 +107,50 @@ export async function authenticatedFetch<T>(path: string, init: RequestInit = {}
   try {
     return await request<T>(path, init);
   } catch (error) {
-    if (error instanceof Error && error.message.includes("401") && await refreshAccessToken()) {
+    const status = (error as { status?: number }).status;
+    if (status === 401 && await refreshAccessToken()) {
       return request<T>(path, init);
     }
     throw error;
   }
+}
+
+export function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  const init: RequestInit = { method: options.method ?? "GET" };
+  if (options.body !== undefined) init.body = JSON.stringify(options.body);
+  return authenticatedFetch<T>(path, init);
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  if (!accessToken && !(await refreshAccessToken())) throw new Error("Session expired");
+  const response = await fetch(apiUrl(path), {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error("Request failed");
+  return response.blob();
+}
+
+/** Stream a POST request with auth and return the raw Response for reading SSE. */
+export async function streamRequest(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  if (!accessToken && !(await refreshAccessToken())) throw new Error("Session expired");
+  const doFetch = () => fetch(apiUrl(path), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    credentials: "include",
+    body: JSON.stringify(body),
+    signal,
+  });
+  let response = await doFetch();
+  if (response.status === 401 && await refreshAccessToken()) {
+    response = await doFetch();
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail ?? "Request failed");
+  }
+  return response;
 }
