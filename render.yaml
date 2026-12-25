@@ -20,9 +20,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: APP_BASE_URL
-        value: https://gitmaxai-web.onrender.com
+        value: https://gitmaxai-web-tzly.onrender.com
       - key: CORS_ORIGINS
-        value: https://gitmaxai-web.onrender.com
+        value: https://gitmaxai-web-tzly.onrender.com
       - key: ENABLE_GITHUB_WRITE
         value: "false"
       - key: ENABLE_AGENT_EXECUTION
@@ -45,4 +45,4 @@ services:
     autoDeployTrigger: checksPass
     envVars:
       - key: NEXT_PUBLIC_API_BASE_URL
-        value: https://gitmaxai-api.onrender.com
+        value: https://gitmaxai-api-tzly.onrender.com
