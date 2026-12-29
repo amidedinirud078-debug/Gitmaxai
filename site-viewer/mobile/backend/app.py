@@ -18,12 +18,16 @@ Environment variables (set them in Render):
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
 import sqlite3
+import threading
 import time
 import urllib.parse
 import urllib.request
+from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import FastAPI, Header, Request
@@ -36,6 +40,12 @@ ADMIN_CHAT_ID = os.environ.get("ADMIN_CHAT_ID", "").strip()
 CHANNEL_ID = os.environ.get("TELEGRAM_CHANNEL_ID", "").strip()
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "").strip()
 DB_PATH = Path(os.environ.get("DB_PATH", "data/siteviewer.db"))
+
+# Flood guards. One phone sends 2-3 calls on start; 10 per hour per address is plenty.
+REGISTER_LIMIT_PER_HOUR = int(os.environ.get("REGISTER_LIMIT_PER_HOUR", "10") or 10)
+NEW_INSTALLS_PER_HOUR = int(os.environ.get("NEW_INSTALLS_PER_HOUR", "30") or 30)
+# Used to make a stable device code for every install ID.
+DEVICE_SECRET = os.environ.get("DEVICE_SECRET", WEBHOOK_SECRET or "site-viewer-device")
 
 DEFAULT_UPDATE = {
     "version": "1.0.0",
@@ -112,6 +122,46 @@ def save_update(data: dict) -> dict:
     return data
 
 
+# ---------------------------------------------------------------- flood guard
+
+_hits: dict[str, deque[float]] = defaultdict(deque)
+_hits_lock = threading.Lock()
+
+
+def allow(key: str, limit: int, window: int = 3600) -> bool:
+    """True while the key did fewer than `limit` calls in the window."""
+    if limit <= 0:
+        return True
+    now = time.time()
+    with _hits_lock:
+        bucket = _hits[key]
+        while bucket and now - bucket[0] > window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return False
+        bucket.append(now)
+        if len(_hits) > 5000:  # keep the table small on a long running server
+            for old in [k for k, v in _hits.items() if not v]:
+                _hits.pop(old, None)
+        return True
+
+
+def client_address(request: Request) -> str:
+    """The real caller address. Render puts it first in X-Forwarded-For."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def device_code(install_id: str) -> str:
+    """A short, stable code for one install. It is not a phone ID."""
+    digest = hmac.new(
+        DEVICE_SECRET.encode(), install_id.encode(), hashlib.sha256
+    ).hexdigest()
+    return digest[:8].upper()
+
+
 # ---------------------------------------------------------------- telegram
 
 
@@ -168,8 +218,10 @@ def health() -> dict:
 
 
 @app.post("/api/register")
-async def register(payload: InstallIn) -> dict:
+async def register(payload: InstallIn, request: Request) -> JSONResponse:
+    address = client_address(request)
     now = int(time.time())
+    code = device_code(payload.install_id)
     with connect() as conn:
         row = conn.execute(
             "SELECT install_id FROM installs WHERE install_id = ?", (payload.install_id,)
@@ -181,8 +233,27 @@ async def register(payload: InstallIn) -> dict:
                 (now, payload.app_version, payload.install_id),
             )
             conn.commit()
-            return {"ok": True, "new": False}
+            total = conn.execute("SELECT COUNT(*) AS n FROM installs").fetchone()["n"]
+            # Known install: never send another channel message.
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "new": False,
+                    "notified": False,
+                    "total": total,
+                    "verified": True,
+                    "device_code": code,
+                }
+            )
 
+    # Only a new install can make a message, so only a new install is limited here.
+    if not allow(f"new-install-ip:{address}", REGISTER_LIMIT_PER_HOUR):
+        return JSONResponse(
+            {"ok": False, "error": "too many requests", "retry_after": 3600},
+            status_code=429,
+        )
+
+    with connect() as conn:
         conn.execute(
             "INSERT INTO installs(install_id, app_version, device_model, android_version, "
             "source, first_seen, last_seen, seen_count) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
@@ -199,6 +270,21 @@ async def register(payload: InstallIn) -> dict:
         conn.commit()
         total = conn.execute("SELECT COUNT(*) AS n FROM installs").fetchone()["n"]
 
+    # A flood of fake installs must not fill the bot and the channel.
+    notified = allow("new-installs", NEW_INSTALLS_PER_HOUR)
+    if not notified:
+        print(f"[guard] new install {code} saved, notice skipped", flush=True)
+        return JSONResponse(
+            {
+                "ok": True,
+                "new": True,
+                "notified": False,
+                "total": total,
+                "verified": True,
+                "device_code": code,
+            }
+        )
+
     short_id = payload.install_id[:8].upper()
     text = (
         "📲 নতুন ইনস্টল\n"
@@ -210,7 +296,32 @@ async def register(payload: InstallIn) -> dict:
         f"সময়: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(now))}"
     )
     await telegram_send(text)
-    return {"ok": True, "new": True, "total": total}
+    return JSONResponse(
+        {
+            "ok": True,
+            "new": True,
+            "notified": True,
+            "total": total,
+            "verified": True,
+            "device_code": code,
+        }
+    )
+
+
+@app.post("/api/device/verify")
+def device_verify(payload: InstallIn) -> JSONResponse:
+    """No user name, password or OTP: a known install ID is a verified device."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT install_id FROM installs WHERE install_id = ?", (payload.install_id,)
+        ).fetchone()
+    return JSONResponse(
+        {
+            "verified": bool(row),
+            "device_code": device_code(payload.install_id),
+            "login_required": False,
+        }
+    )
 
 
 @app.get("/api/updates")

@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Release signing comes from the build machine, never from the repo.
+// Key store, password and alias are read from environment variables
+// (in GitHub Actions they come from Secrets).
+val keystoreFile = System.getenv("KEYSTORE_FILE").orEmpty()
+val hasKeystore = keystoreFile.isNotBlank() && file(keystoreFile).exists()
+
 android {
     namespace = "app.siteviewer"
     compileSdk = 34
@@ -33,9 +39,23 @@ android {
         jvmTarget = "17"
     }
 
+    signingConfigs {
+        if (hasKeystore) {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }
