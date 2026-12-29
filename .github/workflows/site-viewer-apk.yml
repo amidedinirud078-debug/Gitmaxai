@@ -1,0 +1,58 @@
+name: Build Site Viewer APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["apk-v*"]
+    paths:
+      - "site-viewer/**"
+      - ".github/workflows/site-viewer-apk.yml"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Copy the web viewer into the APK
+        run: |
+          mkdir -p site-viewer/mobile/android/app/src/main/assets/www
+          cp site-viewer/index.html site-viewer/styles.css site-viewer/app.js site-viewer/icon.svg \
+             site-viewer/mobile/android/app/src/main/assets/www/
+          cp -r site-viewer/fonts site-viewer/mobile/android/app/src/main/assets/www/
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build the APK
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          EXTRA=""
+          if [ -n "$BACKEND_URL" ]; then EXTRA="-PBACKEND_URL=$BACKEND_URL"; fi
+          gradle assembleDebug -p site-viewer/mobile/android $EXTRA
+
+      - name: Keep the APK as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-viewer-debug-apk
+          path: site-viewer/mobile/android/app/build/outputs/apk/debug/*.apk
+
+      - name: Attach the APK to the release
+        if: startsWith(github.ref, 'refs/tags/apk-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: site-viewer/mobile/android/app/build/outputs/apk/debug/*.apk
+          body: |
+            নিরাপদ সাইট ভিউয়ার APK।
+            ফোনে ডাউনলোড করে ইনস্টল করুন। ক্যামেরা বা মাইক অনুমতি লাগে না।

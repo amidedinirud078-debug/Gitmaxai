@@ -1,0 +1,65 @@
+# নিরাপদ সাইট ভিউয়ার — ফোন ভার্সন (APK) + টেলিগ্রাম বট
+
+এই ফোল্ডারে তিনটি অংশ আছে:
+
+| অংশ | ফাইল | কাজ |
+|---|---|---|
+| Android অ্যাপ | `android/` | ছোট WebView অ্যাপ; ভেতরে একই সাইট ভিউয়ার |
+| সার্ভার | `backend/app.py` | ইনস্টল আইডি জমা রাখে, টেলিগ্রাম বট ও চ্যানেলে খবর পাঠায় |
+| বিল্ড | `../../.github/workflows/site-viewer-apk.yml` | GitHub-এ APK তৈরি করে |
+
+## ইনস্টল আইডি কী
+
+অ্যাপ প্রথমবার খুললে একটি **র‍্যান্ডম আইডি** বানায় (যেমন `3F9A2B7C`)। ওই আইডি, ফোনের মডেল, অ্যান্ড্রয়েড ভার্সন ও অ্যাপ ভার্সন সার্ভারে যায়। ফোন নম্বর, নাম, ছবি, কন্টাক্ট বা অবস্থান যায় না। প্লে-স্টোরের নিয়ম মেনে অ্যাপ প্রথমবার খোলার সময় এটি ব্যবহারকারীকে জানায়।
+
+## ১. লোকাল টেস্ট
+
+```bash
+cd site-viewer/mobile/backend
+pip install -r requirements.txt
+uvicorn app:app --reload --port 8000
+
+# অন্য টার্মিনালে
+curl -s localhost:8000/ | jq
+curl -s -X POST localhost:8000/api/register \
+  -H 'content-type: application/json' \
+  -d '{"install_id":"test-1234-5678","app_version":"1.0.0","device_model":"Pixel 6","android_version":"Android 14"}'
+curl -s localhost:8000/api/updates | jq
+```
+
+টোকেন সেট না থাকলে বট মেসেজ পাঠাবে না, শুধু লগে দেখাবে।
+
+## ২. বট, চ্যানেল ও সার্ভার
+
+`PROMPT-FOR-CHATGPT.md` ফাইলে পুরো ধাপ লেখা আছে। ওই লেখাটি ChatGPT-কে দিন।
+
+## ৩. APK বিল্ড
+
+1. GitHub রিপো বানান।
+2. Settings → Secrets and variables → Actions → Variables-এ `BACKEND_URL` দিন (যেমন `https://site-viewer-api.onrender.com`)।
+3. Actions → **Build Site Viewer APK** → Run workflow।
+4. শেষ হলে artifact `site-viewer-debug-apk` ডাউনলোড করুন।
+
+ট্যাগ দিলে রিলিজেও APK যুক্ত হয়:
+
+```bash
+git tag apk-v1.0.0 && git push origin apk-v1.0.0
+```
+
+## ৪. নতুন আপডেট পাঠানোর নিয়ম
+
+বটে লিখুন:
+
+```
+/setversion 1.1.0 https://github.com/USER/REPO/releases/download/apk-v1.1.0/app-debug.apk
+/announce নতুন ভার্সনে ঠিকানা বার আরও বড় হয়েছে।
+```
+
+এরপর অ্যাপ খুললে `GET /api/updates` থেকে নতুন ভার্সন দেখাবে, এবং বট ও চ্যানেলে ঘোষণা যাবে।
+
+## ৫. নিরাপত্তা
+
+- `WEBHOOK_SECRET` ছাড়া `/api/installs` ও `/api/announce` কাজ করে না।
+- শুধু `ADMIN_CHAT_ID`-র মেসেজে বট সাড়া দেয়।
+- APK-তে ক্যামেরা বা মাইকের অনুমতি নেই; WebView সব অনুরোধ `deny()` করে।
+- Render-এর ফ্রি প্ল্যানে সার্ভার রিস্টার্ট হলে SQLite ফাইল মুছে যেতে পারে। পুরো ইতিহাস টেলিগ্রাম চ্যানেলে থেকে যায়। স্থায়ী ডেটা চাইলে Render Postgres যোগ করুন।

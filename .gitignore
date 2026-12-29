@@ -14,3 +14,10 @@ coverage/
 *.db
 *.sqlite3
 .DS_Store
+
+# Android local build
+site-viewer/mobile/android/local.properties
+site-viewer/mobile/android/.gradle/
+site-viewer/mobile/android/app/build/
+site-viewer/mobile/dist/
+site-viewer/screenshots/
