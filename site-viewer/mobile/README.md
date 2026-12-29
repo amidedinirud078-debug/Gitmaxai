@@ -40,6 +40,15 @@ curl -s localhost:8000/api/updates | jq
 3. Actions → **Build Site Viewer APK** → Run workflow।
 4. শেষ হলে artifact `site-viewer-debug-apk` ডাউনলোড করুন।
 
+নিজের কম্পিউটারে বিল্ড করতে (Java 17 আর Android SDK 34 লাগবে):
+
+```bash
+cd site-viewer/mobile/android
+# আগে ওয়েব ফাইলগুলো assets-এ কপি করুন
+gradle assembleDebug -PBACKEND_URL=https://আপনার-সার্ভার
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
 ট্যাগ দিলে রিলিজেও APK যুক্ত হয়:
 
 ```bash
